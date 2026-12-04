@@ -324,25 +324,30 @@ const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage blocked: ticks last for this visit */ }
   };
   const items = c.items ?? [];
-  const done = checked.filter(i => i < items.length).length;
+  const isHead = (x: string) => x.startsWith('## ');
+  const total = items.filter(x => !isHead(x)).length;
+  const done = checked.filter(i => i < items.length && !isHead(items[i])).length;
   return (
     <section className="glass rounded-2xl overflow-hidden">
       <div className="flex items-center gap-3 px-5 py-3.5 border-b border-gray-200/70">
         <h2 className="sr-only">{t("Checklist")}</h2>
-        <span className="text-lg font-bold text-gray-900 tabular-nums">{done}/{items.length}</span>
+        <span className="text-lg font-bold text-gray-900 tabular-nums">{done}/{total}</span>
         <span className="flex-1 h-1.5 rounded-full bg-gray-200 overflow-hidden" aria-hidden="true">
-          <span className="block h-full bg-brand rounded-full transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} />
+          <span className="block h-full bg-brand rounded-full transition-all" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </span>
         <button onClick={() => save([])} disabled={!checked.length} className={secondaryBtn}>{t("Reset my checks")}</button>
       </div>
       <ul className="divide-y divide-gray-200/50">
-        {items.map((item, i) => (
+        {items.map((item, i) => isHead(item) ? (
+          <li key={i} className="px-5 pt-5 pb-2 bg-white/30 dark:bg-white/5"><h3 className="text-base font-bold text-gray-900">{item.slice(3)}</h3></li>
+        ) : (
           <li key={i}>
             <label className="flex items-start gap-3 px-5 py-3 text-sm text-gray-800 cursor-pointer hover:bg-white/40 dark:hover:bg-white/5">
-              <span className="w-5 pt-0.5 text-xs font-semibold text-gray-400 tabular-nums">{String(i + 1).padStart(2, '0')}</span>
               <input type="checkbox" className="mt-0.5 w-4 h-4 accent-brand" checked={checked.includes(i)}
                 onChange={e => save(e.target.checked ? [...checked, i] : checked.filter(x => x !== i))} />
-              <span className={checked.includes(i) ? 'line-through text-gray-400' : ''}>{item}</span>
+              <span className={checked.includes(i) ? 'line-through text-gray-400' : ''}>
+                {item.split(/`([^`]+)`/).map((part, k) => k % 2 ? <code key={k} className="rounded bg-gray-100 dark:bg-white/10 px-1 py-0.5 text-[0.85em] text-rose-600">{part}</code> : part)}
+              </span>
             </label>
           </li>
         ))}

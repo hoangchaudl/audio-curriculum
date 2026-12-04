@@ -106,7 +106,7 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
           </div>
         </fieldset>
         {type === 'checklist' && (
-          <Field label={t("Checklist items")} hint={t("One item per line.")}>
+          <Field label={t("Checklist items")} hint={t("One item per line. Start a line with ## for a section heading; wrap `text` in backticks for code style.")}>
             <textarea rows={8} value={d.itemsText} onChange={e => set('itemsText', e.target.value)} className={`${input} font-mono`} />
           </Field>
         )}
