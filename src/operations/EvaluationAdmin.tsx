@@ -15,9 +15,9 @@ const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 const Select: React.FC<{ label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[]; hint?: string }> = ({ label, value, onChange, options, hint }) => {
   const t = useT();
   return (
-  <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+  <label className="flex flex-col gap-1 text-sm font-bold text-gray-800">
     {label}
-    {hint && <span className="font-normal text-gray-500">{t(hint)}</span>}
+    {hint && <span className="text-xs font-normal text-gray-600">{t(hint)}</span>}
     <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
       {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
     </select>
@@ -27,6 +27,10 @@ const Select: React.FC<{ label: string; value: string; onChange: (v: string) => 
 
 // Mastery criterion with the doc's full wording: every tier's meaning is
 // visible up front as a radio list, so evaluators compare before choosing.
+const TIER_BADGE: Record<string, string> = {
+  D: 'bg-red-100 text-red-700', C: 'bg-orange-100 text-orange-700', B: 'bg-yellow-100 text-yellow-800',
+  A: 'bg-green-100 text-green-700', S: 'bg-purple-100 text-purple-700', not_observed: 'bg-gray-100 text-gray-600',
+};
 const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTier; onChange: (v: EvalTier) => void }> = ({ c, value, onChange }) => {
   const t = useT();
   const name = useId();
@@ -36,18 +40,23 @@ const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTi
     { tier: 'not_observed', text: TIER_GUIDE[0].label },
   ];
   return (
-    <fieldset className="text-xs">
-      <legend className="font-semibold text-gray-700">{c.id} - {t(c.label)}</legend>
-      <p className="text-gray-500 mt-0.5">{t(g.summary)}{g.note && <> {t(g.note)}</>}</p>
-      <div role="radiogroup" aria-label={`${c.id} - ${t(c.label)}`} className="mt-1.5 space-y-1">
+    <div className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
+      <div className="flex items-center gap-2">
+        <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{c.id}</span>
+        <h4 className="font-display font-bold text-lg text-gray-800">{t(c.label)}</h4>
+      </div>
+      <p className="text-sm text-gray-700 mt-1.5">{t(g.summary)}</p>
+      {g.note && <p className="text-xs text-gray-500 mt-0.5 italic">{t(g.note)}</p>}
+      <div role="radiogroup" aria-label={`${c.id} - ${t(c.label)}`} className="mt-3 space-y-1.5">
         {rows.map(r => (
-          <label key={r.tier} className={`flex gap-2 items-start rounded-lg px-2.5 py-1.5 cursor-pointer border ${value === r.tier ? 'border-brand bg-brand/10' : 'border-gray-200 hover:bg-gray-50'}`}>
-            <input type="radio" name={name} checked={value === r.tier} onChange={() => onChange(r.tier)} className="mt-0.5" />
-            <span><b>{t(TIER_LABEL[r.tier])}</b>: <span className="text-gray-700">{t(r.text)}</span></span>
+          <label key={r.tier} className={`flex gap-2.5 items-start rounded-xl px-3 py-2 cursor-pointer border text-sm ${value === r.tier ? 'border-brand bg-brand/10 ring-1 ring-brand' : 'border-gray-200 hover:bg-gray-50'}`}>
+            <input type="radio" name={name} checked={value === r.tier} onChange={() => onChange(r.tier)} className="mt-1" />
+            <span className={`shrink-0 text-xs font-bold rounded-md px-2 py-0.5 mt-0.5 ${TIER_BADGE[r.tier]}`}>{t(TIER_LABEL[r.tier])}</span>
+            <span className="text-gray-700">{t(r.text)}</span>
           </label>
         ))}
       </div>
-    </fieldset>
+    </div>
   );
 };
 
@@ -111,7 +120,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
           {RELIABILITY_CRITERIA.map(c => (
             <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
-              options={(['not_yet', 'pass', 'concern'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
+              options={(['concern', 'not_yet', 'pass'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
           ))}
         </div>
       </div>
@@ -123,7 +132,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
           {HANDOFF_STANDARDS.map(c => (
             <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
               onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
-              options={(['pending', 'pass', 'fail'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
+              options={(['fail', 'pending', 'pass'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
           ))}
         </div>
       </div>
@@ -206,7 +215,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           {RELIABILITY_CRITERIA.map(c => (
             <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
-              options={(['not_yet', 'pass', 'concern'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
+              options={(['concern', 'not_yet', 'pass'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
           ))}
         </div>
       </div>
@@ -217,7 +226,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           {HANDOFF_STANDARDS.map(c => (
             <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
               onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
-              options={(['pending', 'pass', 'fail'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
+              options={(['fail', 'pending', 'pass'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
           ))}
         </div>
       </div>

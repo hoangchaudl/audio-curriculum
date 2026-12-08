@@ -156,8 +156,8 @@ export const RELIABILITY_GUIDE: Record<ReliabilityId, string> = {
   influence: p('Exclusive to Senior. A tool, workflow, template or shared resource that the whole team can use; it counts only when other sound designers use it. Mentoring and people management are not required.',
     'Chỉ dành cho Senior. Một công cụ, workflow, template hoặc tài nguyên chung cả team dùng được; chỉ tính khi các sound designer khác thực sự dùng. Không yêu cầu mentoring hay quản lý người.'),
 };
-export const RELIABILITY_NOTE = p('Rated from multi-source feedback over the two most recent quarters. Lack of opportunity is "Not yet demonstrated", not a concern. Below Senior, a concern leads to a development action and does not change the level.',
-  'Chấm dựa trên phản hồi nhiều nguồn trong hai quý gần nhất. Chưa có cơ hội thể hiện là "Chưa thể hiện", không phải đáng lo. Dưới Senior, một mục đáng lo dẫn tới kế hoạch phát triển và không đổi level.');
+export const RELIABILITY_NOTE = p('Rated from multi-source feedback over the two most recent quarters. Lack of opportunity is not a concern: leave it at "Sometimes". Only "Passed" on all five opens Senior; below Senior, "Not passed" leads to a development action and does not change the level.',
+  'Chấm dựa trên phản hồi nhiều nguồn trong hai quý gần nhất. Chưa có cơ hội thể hiện không phải đáng lo: để ở "Đôi khi". Chỉ khi cả 5 mục đều "Đạt" mới mở Senior; dưới Senior, "Chưa đạt" dẫn tới kế hoạch phát triển và không đổi level.');
 
 export const HANDOFF_GUIDE: Record<HandoffId, string> = {
   P1: p('Dialogue sits at a consistent working level, with no clipping and no lines clearly too quiet or too loud. Around -25 to -23 LUFS Integrated is a reference, not a pass mark. Fails when dialogue must be re-leveled before mixing.',

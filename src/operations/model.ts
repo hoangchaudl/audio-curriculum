@@ -47,7 +47,8 @@ export const MASTERY_CRITERIA = [
 export type MasteryId = typeof MASTERY_CRITERIA[number]['id'];
 
 export type ReliabilityStatus = 'not_yet' | 'pass' | 'concern';
-export const RELIABILITY_LABEL: Record<ReliabilityStatus, string> = { not_yet: 'Not yet demonstrated', pass: 'Pass', concern: 'Concern' };
+// Three plain levels; stored values are unchanged (concern / not_yet / pass) so rules and old data keep working.
+export const RELIABILITY_LABEL: Record<ReliabilityStatus, string> = { concern: 'Not passed', not_yet: 'Sometimes', pass: 'Passed' };
 export const RELIABILITY_CRITERIA = [
   { id: 'consistency', label: 'Consistency' },
   { id: 'problemSolving', label: 'Problem-solving' },
@@ -58,7 +59,7 @@ export const RELIABILITY_CRITERIA = [
 export type ReliabilityId = typeof RELIABILITY_CRITERIA[number]['id'];
 
 export type HandoffStatus = 'pending' | 'pass' | 'fail';
-export const HANDOFF_LABEL: Record<HandoffStatus, string> = { pending: 'Pending', pass: 'Pass', fail: 'Fail' };
+export const HANDOFF_LABEL: Record<HandoffStatus, string> = { fail: 'Not passed', pending: 'Sometimes', pass: 'Passed' };
 export const HANDOFF_STANDARDS = [
   { id: 'P1', label: 'Dialogue level' },
   { id: 'P2', label: 'Clean edits' },

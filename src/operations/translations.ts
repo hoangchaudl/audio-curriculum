@@ -63,7 +63,7 @@ export const vi: Record<string, string> = {
   'Sound selection and adaptation': 'Chọn và chỉnh sửa âm thanh', 'Layering and designed effects': 'Layer và hiệu ứng thiết kế',
   'Sync and motion support': 'Đồng bộ và hỗ trợ chuyển động', 'Ambience, space and world continuity': 'Ambience, không gian và tính liên tục của thế giới',
   'Music selection': 'Chọn nhạc', 'Music editing and continuity': 'Edit nhạc và tính liên tục',
-  'Not yet demonstrated': 'Chưa thể hiện', 'Pass': 'Đạt', 'Concern': 'Đáng lo', 'Pending': 'Chờ', 'Fail': 'Không đạt',
+  'Not passed': 'Chưa đạt', 'Sometimes': 'Đôi khi', 'Passed': 'Đạt',
   'Not good yet': 'Chưa tốt', 'Sometimes makes mistakes': 'Đôi khi hay gặp lỗi', 'Good': 'Tốt', 'Not applicable': 'Không áp dụng',
   'Consistency': 'Tính nhất quán', 'Problem-solving': 'Giải quyết vấn đề', 'Discipline': 'Kỷ luật', 'Collaboration': 'Phối hợp', 'Influence (Senior only)': 'Ảnh hưởng (chỉ Senior)',
   'Dialogue level': 'Mức thoại', 'Clean edits': 'Edit sạch', 'Session organization': 'Tổ chức session', 'Complete delivery': 'Bàn giao đầy đủ',
