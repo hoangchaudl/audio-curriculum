@@ -1,7 +1,7 @@
 import { useT, useLanguage, LanguageSwitch } from './language';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
+import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
 import { auth } from '../firebase';
 import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -12,9 +12,11 @@ import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
 
-// Only editors/admins ever load the editor and access screens.
+// Only editors/admins ever load the editor and access screens; only
+// leadership/admins ever load the evaluation screen.
 const EditorPage = lazy(() => import('./Editor').then(m => ({ default: m.EditorPage })));
 const AccessPage = lazy(() => import('./AccessAdmin').then(m => ({ default: m.AccessPage })));
+const EvaluationPage = lazy(() => import('./EvaluationAdmin').then(m => ({ default: m.EvaluationPage })));
 
 const useRoute = () => {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -247,9 +249,15 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
   const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('opsNavPinned') === '1'; } catch { return false; } });
   const togglePin = () => setPinned(p => { try { localStorage.setItem('opsNavPinned', p ? '0' : '1'); } catch { /* storage blocked: stays per-visit */ } return !p; });
   useEffect(() => setOpen(false), [route]);
-  const links = access === 'admin'
-    ? [...NAV, { href: '#/access', label: t('Access'), icon: <Users className="w-5 h-5" />, match: (r: Route) => r.page === 'access' }]
-    : NAV;
+  const links = [
+    ...NAV,
+    ...(access === 'leadership' || access === 'admin'
+      ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
+      : []),
+    ...(access === 'admin'
+      ? [{ href: '#/access', label: t('Access'), icon: <Users className="w-5 h-5" />, match: (r: Route) => r.page === 'access' }]
+      : []),
+  ];
   return (
     <div className="flex h-screen w-full bg-page text-ink font-sans overflow-hidden">
       {open && <div onClick={() => setOpen(false)} className="fixed inset-0 bg-black/50 z-30 lg:hidden" aria-hidden="true" />}
@@ -355,6 +363,7 @@ export const OperationsApp: React.FC = () => {
   const page = (() => {
     if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
+    if (route.page === 'evaluation') return (access === 'leadership' || access === 'admin') ? <EvaluationPage uid={uid!} /> : <p>{t("Only leadership and admins see evaluations.")}</p>;
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;

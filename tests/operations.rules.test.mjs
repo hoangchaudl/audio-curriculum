@@ -272,3 +272,36 @@ describe('operations: leadership-only documents', () => {
     await assertSucceeds(deleteDoc(doc(a, 'operationsLeadership/n')));
   });
 });
+
+describe('operations: SDPF evaluations', () => {
+  const evaluation = (uid, extra = {}) => ({
+    email: emailOf('opsDesigner'), mastery: { A1: 'B' }, reliability: { consistency: 'pass' },
+    handoff: { P1: 'pass' }, baseline: { proTools: 'independent' }, capstoneCorroborated: false,
+    level: 'junior', notes: '', updatedBy: uid, updatedAt: serverTimestamp(), ...extra,
+  });
+  it('members and editors cannot read or write evaluations, even their own', async () => {
+    await setDoc(doc(as('opsAdmin'), `operationsEvaluations/${emailOf('opsDesigner')}`), evaluation('opsAdmin'));
+    for (const uid of ['opsDesigner', 'editor']) {
+      await assertFails(getDoc(doc(as(uid), `operationsEvaluations/${emailOf('opsDesigner')}`)));
+      await assertFails(getDocs(collection(as(uid), 'operationsEvaluations')));
+      await assertFails(setDoc(doc(as(uid), `operationsEvaluations/${emailOf(uid)}`), evaluation(uid)));
+    }
+  });
+  it('leadership and admins read and write evaluations', async () => {
+    for (const uid of ['opsLeader', 'opsAdmin']) {
+      const ref = doc(as(uid), `operationsEvaluations/${emailOf('opsDesigner')}`);
+      await assertSucceeds(setDoc(ref, evaluation(uid)));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(getDocs(collection(as(uid), 'operationsEvaluations')));
+      await assertSucceeds(deleteDoc(ref));
+    }
+  });
+  it('rejects an email mismatch, an unknown tier/status, or a wrong doc id', async () => {
+    const ref = doc(as('opsLeader'), `operationsEvaluations/${emailOf('opsDesigner')}`);
+    await assertFails(setDoc(ref, evaluation('opsLeader', { email: emailOf('editor') })));
+    await assertFails(setDoc(ref, evaluation('opsLeader', { mastery: { A1: 'Z' } })));
+    await assertFails(setDoc(ref, evaluation('opsLeader', { level: 'expert' })));
+    await assertFails(setDoc(ref, evaluation('opsLeader', { extra: 'nope' })));
+    await assertSucceeds(setDoc(ref, evaluation('opsLeader')));
+  });
+});

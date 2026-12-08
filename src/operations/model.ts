@@ -16,6 +16,116 @@ export interface OpsMember {
   updatedBy?: string;
 }
 
+// ===== Sound Designer Proficiency Framework (SDPF) evaluation =====
+// Leadership/admin-only rating of Audio Hub members against the SDPF doc
+// (8 Mastery criteria, Reliability, Handoff standards, Technical baseline).
+// operationsEvaluations/{lowercased email}; see firestore.rules.
+export type EvalTier = 'not_observed' | 'D' | 'C' | 'B' | 'A' | 'S';
+export const TIERS: EvalTier[] = ['not_observed', 'D', 'C', 'B', 'A', 'S'];
+export const TIER_LABEL: Record<EvalTier, string> = {
+  not_observed: 'Not observed', D: 'D - Developing', C: 'C - Cursory', B: 'B - Basic', A: 'A - Advanced', S: 'S - Storytelling',
+};
+export const TIER_GUIDE: { tier: EvalTier; label: string }[] = [
+  { tier: 'not_observed', label: "The sample didn't expose this skill - never scored as D." },
+  { tier: 'D', label: 'Contradicts or undermines the story beat, the craft intent, or the handoff.' },
+  { tier: 'C', label: 'Covers the obvious case but misses nuance, a reveal or a transition.' },
+  { tier: 'B', label: 'Solid, appropriate work that supports the scene without distracting from it.' },
+  { tier: 'A', label: 'Deliberate, cohesive craft with a clear, specific identity and no redundant emphasis.' },
+  { tier: 'S', label: "A specific, corroborated moment that deepens the viewer's understanding or feeling." },
+];
+
+export const MASTERY_CRITERIA = [
+  { id: 'A1', group: 'Narrative', label: 'Narrative and emotional intent' },
+  { id: 'A2', group: 'Narrative', label: 'Pacing, emphasis and restraint' },
+  { id: 'B1', group: 'Sound Design', label: 'Sound selection and adaptation' },
+  { id: 'B2', group: 'Sound Design', label: 'Layering and designed effects' },
+  { id: 'B3', group: 'Sound Design', label: 'Sync and motion support' },
+  { id: 'B4', group: 'Sound Design', label: 'Ambience, space and world continuity' },
+  { id: 'C1', group: 'Music', label: 'Music selection' },
+  { id: 'C2', group: 'Music', label: 'Music editing and continuity' },
+] as const;
+export type MasteryId = typeof MASTERY_CRITERIA[number]['id'];
+
+export type ReliabilityStatus = 'not_yet' | 'pass' | 'concern';
+export const RELIABILITY_LABEL: Record<ReliabilityStatus, string> = { not_yet: 'Not yet demonstrated', pass: 'Pass', concern: 'Concern' };
+export const RELIABILITY_CRITERIA = [
+  { id: 'consistency', label: 'Consistency' },
+  { id: 'problemSolving', label: 'Problem-solving' },
+  { id: 'discipline', label: 'Discipline' },
+  { id: 'collaboration', label: 'Collaboration' },
+  { id: 'influence', label: 'Influence (Senior only)' },
+] as const;
+export type ReliabilityId = typeof RELIABILITY_CRITERIA[number]['id'];
+
+export type HandoffStatus = 'pending' | 'pass' | 'fail';
+export const HANDOFF_LABEL: Record<HandoffStatus, string> = { pending: 'Pending', pass: 'Pass', fail: 'Fail' };
+export const HANDOFF_STANDARDS = [
+  { id: 'P1', label: 'Dialogue level' },
+  { id: 'P2', label: 'Clean edits' },
+  { id: 'P3', label: 'Session organization' },
+  { id: 'P4', label: 'Complete delivery' },
+] as const;
+export type HandoffId = typeof HANDOFF_STANDARDS[number]['id'];
+
+export type BaselineStatus = 'not_yet' | 'supported' | 'independent' | 'na';
+export const BASELINE_LABEL: Record<BaselineStatus, string> = {
+  not_yet: 'Not yet demonstrated', supported: 'Demonstrated with support', independent: 'Demonstrated independently', na: 'Not applicable',
+};
+export const TECHNICAL_BASELINE = [
+  { id: 'proTools', label: 'Pro Tools operation' },
+  { id: 'dialoguePrep', label: 'Dialogue preparation' },
+  { id: 'dialogueLevel', label: 'Dialogue level' },
+  { id: 'sfx', label: 'SFX and asset handling' },
+  { id: 'musicEditing', label: 'Music editing' },
+  { id: 'processing', label: 'Creative processing' },
+  { id: 'pictureVersion', label: 'Picture and version control' },
+  { id: 'delivery', label: 'Delivery and recovery' },
+] as const;
+export type BaselineId = typeof TECHNICAL_BASELINE[number]['id'];
+
+export type SdpfLevel = '' | 'below_baseline' | 'junior' | 'mid1' | 'mid2' | 'senior';
+export const SDPF_LEVEL_LABEL: Record<SdpfLevel, string> = {
+  '': 'Not yet recorded', below_baseline: 'Below pilot baseline', junior: 'Junior', mid1: 'Mid I', mid2: 'Mid II', senior: 'Senior',
+};
+
+export interface OpsEvaluation {
+  id: string; // = email
+  email: string;
+  mastery: Partial<Record<MasteryId, EvalTier>>;
+  reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>;
+  handoff: Partial<Record<HandoffId, HandoffStatus>>;
+  baseline: Partial<Record<BaselineId, BaselineStatus>>;
+  capstoneCorroborated: boolean;
+  level: SdpfLevel;
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+export const emptyEvaluation = (email: string): OpsEvaluation => (
+  { id: email, email, mastery: {}, reliability: {}, handoff: {}, baseline: {}, capstoneCorroborated: false, level: '' }
+);
+
+const TIER_RANK: Record<EvalTier, number> = { not_observed: -1, D: 0, C: 1, B: 2, A: 3, S: 4 };
+export const hasCapstone = (mastery: Partial<Record<MasteryId, EvalTier>>) => MASTERY_CRITERIA.some(c => mastery[c.id] === 'S');
+export const reliabilityGatesMet = (reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>) =>
+  RELIABILITY_CRITERIA.every(c => reliability[c.id] === 'pass');
+
+// Section 6 (LEVELS): depth (tiers reached) and breadth (count at/above a
+// threshold), not an average. A computed hint only - the doc has the final
+// level confirmed by a person (debate, a second rating, a challenged result).
+export const suggestedLevel = (
+  mastery: Partial<Record<MasteryId, EvalTier>>,
+  reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>,
+  capstoneCorroborated: boolean,
+): SdpfLevel => {
+  const ranks = MASTERY_CRITERIA.map(c => TIER_RANK[mastery[c.id] ?? 'not_observed']);
+  if (ranks.some(r => r === 0)) return 'below_baseline'; // any criterion at D
+  if (ranks.some(r => r < 0)) return ''; // not every criterion observed yet
+  const atLeast = (min: number) => ranks.filter(r => r >= min).length;
+  const base: SdpfLevel = ranks.every(r => r >= 2) && atLeast(3) >= 4 ? 'mid2' : atLeast(2) >= 6 ? 'mid1' : 'junior';
+  return base === 'mid2' && capstoneCorroborated && hasCapstone(mastery) && reliabilityGatesMet(reliability) ? 'senior' : base;
+};
+
 export type ContentType = 'sop' | 'checklist' | 'schedule' | 'resource' | 'workshop' | 'naming';
 export type ContentStatus = 'draft' | 'published' | 'archived';
 export interface OpsLink { label: string; url: string }
@@ -193,9 +303,9 @@ export const matchesFilters = (c: OpsContent, f: { q: string; category: string; 
   (!f.workflow || (c.workflows ?? []).includes(f.workflow)) &&
   (!f.status || c.status === f.status);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access.
+// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
 export type Route =
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -204,6 +314,7 @@ export const parseRoute = (hash: string): Route => {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'naming') return { page: 'naming' };
   if (parts[0] === 'access') return { page: 'access' };
+  if (parts[0] === 'evaluation') return { page: 'evaluation' };
   if (parts[0] === 'edit' && parts[1]) return { page: 'edit', id: parts[1] };
   if (parts[0] === 'new' && parts[1] && parts[1] in SECTIONS) return { page: 'new', type: parts[1] as ContentType };
   const type = TYPE_BY_PATH[parts[0]];

@@ -8,7 +8,7 @@ import {
   DocumentData, Timestamp, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { ContentType, OpsAccess, OpsContent, OpsMember, OpsRole, canSeeLeadership, opsAccessFor } from './model';
+import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsRole, canSeeLeadership, opsAccessFor } from './model';
 
 export interface OpsSession {
   loading: boolean;
@@ -148,6 +148,21 @@ export const useOpsMembers = (enabled: boolean) => {
   return state;
 };
 
+// SDPF evaluations: leadership/admin only (firestore.rules). Loaded in full
+// (one doc per member) so the member list can show each one's recorded level.
+export const useOpsEvaluations = (enabled: boolean) => {
+  const [state, setState] = useState<{ items: OpsEvaluation[]; loaded: boolean; error: string | null }>({ items: [], loaded: false, error: null });
+  useEffect(() => {
+    setState({ items: [], loaded: false, error: null });
+    if (!enabled) return;
+    return onSnapshot(collection(db, 'operationsEvaluations'), snap => setState({
+      items: snap.docs.map(d => ({ id: d.id, ...isoOf(d.data()) }) as OpsEvaluation),
+      loaded: true, error: null,
+    }), err => setState({ items: [], loaded: true, error: friendlyError(err) }));
+  }, [enabled]);
+  return state;
+};
+
 export const friendlyError = (err: unknown): string => {
   const code = (err as { code?: string })?.code ?? '';
   if (code === 'permission-denied') return "You don't have permission to do that. Your access may have changed - refresh to check.";
@@ -194,5 +209,10 @@ export const deleteContent = (id: string, restricted?: boolean) => deleteDoc(doc
 export const saveMember = (uid: string, m: { email: string; name: string; role: OpsRole; active: boolean }) => {
   const email = m.email.trim().toLowerCase();
   return setDoc(doc(db, 'operationsMembers', email), { email, name: m.name.trim(), role: m.role, active: m.active, ...stamp(uid) });
+};
+
+export const saveEvaluation = (uid: string, email: string, fields: Omit<OpsEvaluation, 'id' | 'email' | 'updatedAt' | 'updatedBy'>) => {
+  const e = email.trim().toLowerCase();
+  return setDoc(doc(db, 'operationsEvaluations', e), { email: e, ...fields, ...stamp(uid) });
 };
 
