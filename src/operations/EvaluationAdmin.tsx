@@ -138,10 +138,11 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
 };
 
 // Rates one sample (e.g. "EP 24 Uno") by one sound designer: mastery tiers +
-// handoff standards + notes. Each sample is its own doc.
+// reliability + handoff + technical baseline + notes (every SDPF criterion).
+// Each sample is its own doc.
 const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEvaluation; onDone: () => void }> = ({ uid, email, sample, onDone }) => {
   const t = useT();
-  const [draft, setDraft] = useState(sample);
+  const [draft, setDraft] = useState<OpsSampleEvaluation>({ ...sample, reliability: sample.reliability ?? {}, baseline: sample.baseline ?? {} });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const run = async (fn: () => Promise<unknown>) => {
@@ -172,6 +173,16 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         </div>
       </div>
       <div>
+        <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          {RELIABILITY_CRITERIA.map(c => (
+            <Select key={c.id} label={t(c.label)} value={draft.reliability[c.id] ?? 'not_yet'}
+              onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
+              options={(['not_yet', 'pass', 'concern'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
+          ))}
+        </div>
+      </div>
+      <div>
         <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
@@ -181,13 +192,23 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           ))}
         </div>
       </div>
+      <div>
+        <h3 className={sectionTitle}>{t('Technical baseline')}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          {TECHNICAL_BASELINE.map(c => (
+            <Select key={c.id} label={t(c.label)} value={draft.baseline[c.id] ?? 'not_yet'}
+              onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
+              options={(['not_yet', 'supported', 'independent', 'na'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
+          ))}
+        </div>
+      </div>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes and evidence')}
         <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy || !draft.sample.trim() || !/^https?:\/\/\S+$/i.test(draft.link.trim())} className={primaryBtn}
-          onClick={() => run(() => saveSampleEvaluation(uid, sample.id || undefined, { email, sample: draft.sample, link: draft.link.trim(), mastery: draft.mastery, handoff: draft.handoff, notes: draft.notes ?? '' }))}>
+          onClick={() => run(() => saveSampleEvaluation(uid, sample.id || undefined, { email, sample: draft.sample, link: draft.link.trim(), mastery: draft.mastery, reliability: draft.reliability, handoff: draft.handoff, baseline: draft.baseline, notes: draft.notes ?? '' }))}>
           {busy ? t('Saving…') : t('Save sample evaluation')}
         </button>
         {sample.id && <button type="button" disabled={busy} className="text-xs font-bold text-red-600 hover:underline"
@@ -235,7 +256,7 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
         ))}
       </ul>
       {openId === 'new'
-        ? <SampleEditor uid={uid} email={email} sample={{ id: '', email, sample: '', link: '', mastery: {}, handoff: {} }} onDone={() => setOpenId('')} />
+        ? <SampleEditor uid={uid} email={email} sample={{ id: '', email, sample: '', link: '', mastery: {}, reliability: {}, handoff: {}, baseline: {} }} onDone={() => setOpenId('')} />
         : <button type="button" onClick={() => setOpenId('new')} className={primaryBtn}>{t('Add sample')}</button>}
     </div>
   );

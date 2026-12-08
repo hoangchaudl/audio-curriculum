@@ -309,7 +309,8 @@ describe('operations: SDPF evaluations', () => {
 describe('operations: per-sample evaluations', () => {
   const sample = (uid, extra = {}) => ({
     email: emailOf('opsDesigner'), sample: 'EP 24 Uno', link: 'https://example.com/ep24',
-    mastery: { A1: 'B' }, handoff: { P1: 'pass' }, notes: '', updatedBy: uid, updatedAt: serverTimestamp(), ...extra,
+    mastery: { A1: 'B' }, reliability: { consistency: 'pass' }, handoff: { P1: 'pass' }, baseline: { proTools: 'independent' },
+    notes: '', updatedBy: uid, updatedAt: serverTimestamp(), ...extra,
   });
   const asEmail = (uid, email) => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
   it('leadership and admins create, read and delete samples', async () => {
@@ -348,6 +349,8 @@ describe('operations: per-sample evaluations', () => {
     await assertFails(setDoc(doc(col), sample('opsLeader', { link: '' })));
     await assertFails(setDoc(doc(col), sample('opsLeader', { sample: '' })));
     await assertFails(setDoc(doc(col), sample('opsLeader', { mastery: { A1: 'Z' } })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { reliability: { consistency: 'great' } })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { baseline: { proTools: 'expert' } })));
     await assertFails(setDoc(doc(col), sample('opsLeader', { extra: 1 })));
     await assertSucceeds(setDoc(doc(col), sample('opsLeader')));
   });
