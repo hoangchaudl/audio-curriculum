@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEvaluate,
+  canEvaluate, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
@@ -133,5 +133,18 @@ describe('canEvaluate', () => {
     expect(canEvaluate('member', 'Tuxedo@story.co')).toBe(true);
     expect(canEvaluate('none', 'tuxedo@story.co')).toBe(false);
     expect(canEvaluate('editor', 'someone@story.co')).toBe(false);
+  });
+});
+
+describe('sampleStats', () => {
+  it('counts tiers per criterion and handoff passes, ignoring unobserved/pending', () => {
+    const r = sampleStats([
+      { mastery: { A1: 'B', A2: 'not_observed' }, handoff: { P1: 'pass', P2: 'pending' } },
+      { mastery: { A1: 'B' }, handoff: { P1: 'fail' } },
+    ]);
+    expect(r.mastery.find(m => m.id === 'A1')!.counts).toEqual([{ tier: 'B', n: 2 }]);
+    expect(r.mastery.find(m => m.id === 'A2')!.counts).toEqual([]);
+    expect(r.handoff.find(h => h.id === 'P1')).toMatchObject({ pass: 1, total: 2 });
+    expect(r.handoff.find(h => h.id === 'P2')).toMatchObject({ pass: 0, total: 0 });
   });
 });

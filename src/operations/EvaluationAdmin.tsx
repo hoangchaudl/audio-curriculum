@@ -4,7 +4,7 @@ import { card, input, primaryBtn, sectionTitle } from '../components/assessment/
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
   MASTERY_CRITERIA, OpsEvaluation, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, suggestedLevel,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, sampleStats, suggestedLevel,
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
@@ -199,15 +199,27 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
 };
 
 // Inside an opened member: their rated samples (name + link) and a form to add one.
-const MemberSamples: React.FC<{ uid: string; email: string }> = ({ uid, email }) => {
+const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: OpsSampleEvaluation[]; loaded: boolean; error: string | null } }> = ({ uid, email, samples }) => {
   const t = useT();
-  const samples = useOpsSampleEvaluations(true);
   const [openId, setOpenId] = useState(''); // sample id, or 'new'
   const mine = samples.items.filter(s => s.email === email);
+  const stats = sampleStats(mine);
   return (
     <div className={`${card} space-y-3 mt-2`}>
       <h3 className={sectionTitle}>{t('Samples')}</h3>
       {samples.error && <Banner tone="error">{t(samples.error)}</Banner>}
+      {mine.length > 0 && (
+        <div className="bg-sky/40 rounded-2xl p-3 text-xs space-y-2">
+          <p className="font-bold text-gray-700">{t('Summary across {count} samples', { count: mine.length })}</p>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+            {stats.mastery.map(m => (
+              <li key={m.id} className="flex justify-between gap-2"><span>{m.id} - {t(m.label)}</span>
+                <b>{m.counts.length ? m.counts.map(c => `${c.tier}×${c.n}`).join(' ') : '-'}</b></li>
+            ))}
+          </ul>
+          <p className="text-gray-700"><b>{t('Handoff standards')}:</b> {stats.handoff.map(h => `${h.id} ${h.total ? `${h.pass}/${h.total}` : '-'}`).join(' · ')}</p>
+        </div>
+      )}
       <ul className="divide-y divide-gray-100">
         {samples.loaded && mine.length === 0 && <li className="py-2 text-sm text-gray-600">{t('No samples rated yet.')}</li>}
         {mine.map(s => (
@@ -236,6 +248,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
   const t = useT();
   const members = useOpsMembers(true);
   const evaluations = useOpsEvaluations(true);
+  const samples = useOpsSampleEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
   const [overall, setOverall] = useState(false);
   const active = members.items.filter(m => m.active);
@@ -263,10 +276,11 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
                       <p className="font-bold text-gray-800">{m.name || m.email}</p>
                       <p className="text-xs text-gray-500">{m.email}</p>
                     </span>
+                    <span className="text-xs text-gray-500 whitespace-nowrap">{t('{count} samples', { count: samples.items.filter(s => s.email === m.email).length })}</span>
                     <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[ev?.level || ''])}</span>
                     <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                   </button>
-                  {open && <MemberSamples uid={uid} email={m.email} />}
+                  {open && <MemberSamples uid={uid} email={m.email} samples={samples} />}
                   {open && (
                     <div className="mt-3">
                       <button type="button" onClick={() => setOverall(o => !o)} aria-expanded={overall} className="text-xs font-bold text-brand hover:underline">
