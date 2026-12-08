@@ -1,10 +1,10 @@
 import { useT } from './language';
 import React, { Suspense, lazy, useMemo, useState } from 'react';
-import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FolderOpen, Link2, Plus, Video, FileText } from 'lucide-react';
+import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderOpen, Link2, Plus, Video, FileText } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
-  byUpdatedDesc, canEdit, checklistKey, draftFields, draftOf, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId,
+  byUpdatedDesc, canEdit, checklistKey, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId,
 } from './model';
 import { SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
@@ -59,21 +59,25 @@ export const Banner: React.FC<{ tone?: 'error' | 'info'; children: React.ReactNo
 
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
-// Each link as a button that says where it opens.
+// Each link as a button that says where it opens. A Google Drive file link
+// downloads directly (FileDown icon); anything else opens in a new tab.
 const LinkList: React.FC<{ links?: OpsContent['links'] }> = ({ links }) => {
   const t = useT();
   return (
   <ul className="space-y-1.5">
-    {(links ?? []).filter(l => isHttpUrl(l.url)).map((l, i) => (
+    {(links ?? []).filter(l => isHttpUrl(l.url)).map((l, i) => {
+      const download = driveDownloadUrl(l.url);
+      return (
       <li key={i}>
-        <a href={l.url} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-xl bg-white/60 dark:bg-white/5 border border-white/70 dark:border-white/10 px-3 py-2 text-sm font-semibold text-gray-800 hover:border-brand/40 transition-colors min-w-0">
-          <Link2 className="w-4 h-4 text-gray-400 flex-shrink-0" aria-hidden="true" />
+        <a href={download || l.url} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-xl bg-white/60 dark:bg-white/5 border border-white/70 dark:border-white/10 px-3 py-2 text-sm font-semibold text-gray-800 hover:border-brand/40 transition-colors min-w-0">
+          {download ? <FileDown className="w-4 h-4 text-gray-400 flex-shrink-0" aria-hidden="true" /> : <Link2 className="w-4 h-4 text-gray-400 flex-shrink-0" aria-hidden="true" />}
           <span className="flex-1 min-w-0 truncate">{l.label || l.url}</span>
           <span className="text-xs font-medium text-gray-500 whitespace-nowrap">{hostOf(l.url)}</span>
-          <ExternalLink className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" aria-hidden="true" />
+          {!download && <ExternalLink className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" aria-hidden="true" />}
         </a>
       </li>
-    ))}
+      );
+    })}
   </ul>
   );
 };

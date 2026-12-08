@@ -106,6 +106,17 @@ export const sheetsEmbedUrl = (url: string): string => {
     return e.toString();
   } catch { return ''; }
 };
+// A Google Drive single-file share link ("Anyone with the link" view access)
+// as its direct-download URL, so clicking it downloads the file instead of
+// opening Drive's preview page. Folder links, and anything else, give ''.
+export const driveDownloadUrl = (url: string): string => {
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== 'https:' || !/^(www\.)?drive\.google\.com$/.test(u.hostname)) return '';
+    const id = /^\/file\/d\/([^/]+)/.exec(u.pathname)?.[1] ?? u.searchParams.get('id');
+    return id ? `https://drive.google.com/uc?export=download&id=${id}` : '';
+  } catch { return ''; }
+};
 export const parseLinks = (text: string): { links: OpsLink[]; bad: string[] } => {
   const links: OpsLink[] = [];
   const bad: string[] = [];
