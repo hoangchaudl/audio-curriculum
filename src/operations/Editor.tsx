@@ -115,7 +115,12 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
           <span className="block text-xs font-bold text-gray-600">{type === 'sop' ? t('Content (Markdown)') : t('Notes (Markdown, optional)')}</span>
           <MarkdownEditor value={d.body} onChange={v => set('body', v)} height={type === 'sop' ? 'h-96' : 'h-40'} />
         </div>
-        <Field label={type === 'workshop' ? t('YouTube links') : type === 'sop' ? t('Reference links') : t('Links')} hint={t('One per line: "Label | https://…" or just the URL. Link to existing storage - no uploads.')}>
+        <Field
+          label={type === 'workshop' ? t('YouTube links') : type === 'sop' ? t('Reference links') : t('Links')}
+          hint={type === 'resource'
+            ? t('One per line: "Label | https://…" or just the URL. A Google Drive file link downloads directly when clicked.')
+            : t('One per line: "Label | https://…" or just the URL. Link to existing storage - no uploads.')}
+        >
           <textarea rows={4} value={d.linksText} onChange={e => set('linksText', e.target.value)} className={`${input} font-mono`} />
         </Field>
       </div>
