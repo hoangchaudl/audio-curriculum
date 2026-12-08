@@ -113,7 +113,9 @@ export interface OpsSampleEvaluation {
   sample: string;
   link: string;
   mastery: Partial<Record<MasteryId, EvalTier>>;
+  reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>;
   handoff: Partial<Record<HandoffId, HandoffStatus>>;
+  baseline: Partial<Record<BaselineId, BaselineStatus>>;
   notes?: string;
   updatedAt?: string;
   updatedBy?: string;

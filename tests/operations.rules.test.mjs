@@ -305,3 +305,53 @@ describe('operations: SDPF evaluations', () => {
     await assertSucceeds(setDoc(ref, evaluation('opsLeader')));
   });
 });
+
+describe('operations: per-sample evaluations', () => {
+  const sample = (uid, extra = {}) => ({
+    email: emailOf('opsDesigner'), sample: 'EP 24 Uno', link: 'https://example.com/ep24',
+    mastery: { A1: 'B' }, reliability: { consistency: 'pass' }, handoff: { P1: 'pass' }, baseline: { proTools: 'independent' },
+    notes: '', updatedBy: uid, updatedAt: serverTimestamp(), ...extra,
+  });
+  const asEmail = (uid, email) => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  it('leadership and admins create, read and delete samples', async () => {
+    for (const uid of ['opsLeader', 'opsAdmin']) {
+      const ref = doc(collection(as(uid), 'operationsSampleEvaluations'));
+      await assertSucceeds(setDoc(ref, sample(uid)));
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(deleteDoc(ref));
+    }
+  });
+  it('Curriculum admins (no Hub membership doc) can evaluate too', async () => {
+    await assertSucceeds(setDoc(doc(collection(as('admin'), 'operationsSampleEvaluations')), sample('admin')));
+    await assertSucceeds(getDocs(collection(as('admin'), 'operationsMembers')));
+  });
+  it('members and editors cannot touch samples', async () => {
+    for (const uid of ['opsDesigner', 'editor']) {
+      await assertFails(setDoc(doc(collection(as(uid), 'operationsSampleEvaluations')), sample(uid)));
+      await assertFails(getDocs(collection(as(uid), 'operationsSampleEvaluations')));
+    }
+  });
+  it('named evaluators with Hub access use Evaluation; without access they do not', async () => {
+    await seed(db => setDoc(doc(db, 'operationsMembers/tuxedo@story.co'), { email: 'tuxedo@story.co', name: 'T', role: 'member', active: true, updatedAt: new Date(), updatedBy: 'admin' }));
+    const t = asEmail('tux', 'tuxedo@story.co');
+    await assertSucceeds(setDoc(doc(collection(t, 'operationsSampleEvaluations')), sample('tux')));
+    await assertSucceeds(getDocs(collection(t, 'operationsMembers')));
+    await assertSucceeds(setDoc(doc(t, `operationsEvaluations/${emailOf('opsDesigner')}`), {
+      email: emailOf('opsDesigner'), mastery: {}, reliability: {}, handoff: {}, baseline: {}, capstoneCorroborated: false,
+      level: '', notes: '', updatedBy: 'tux', updatedAt: serverTimestamp(),
+    }));
+    const d = asEmail('duy', 'duyly@story.co'); // no membership
+    await assertFails(setDoc(doc(collection(d, 'operationsSampleEvaluations')), sample('duy')));
+  });
+  it('rejects a bad link, empty name, unknown tier or extra field', async () => {
+    const col = collection(as('opsLeader'), 'operationsSampleEvaluations');
+    await assertFails(setDoc(doc(col), sample('opsLeader', { link: 'javascript:alert(1)' })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { link: '' })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { sample: '' })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { mastery: { A1: 'Z' } })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { reliability: { consistency: 'great' } })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { baseline: { proTools: 'expert' } })));
+    await assertFails(setDoc(doc(col), sample('opsLeader', { extra: 1 })));
+    await assertSucceeds(setDoc(doc(col), sample('opsLeader')));
+  });
+});
