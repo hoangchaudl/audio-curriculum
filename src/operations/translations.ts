@@ -68,7 +68,7 @@ export const vi: Record<string, string> = {
   'Music editing': 'Edit nhạc', 'Creative processing': 'Xử lý sáng tạo', 'Picture and version control': 'Quản lý hình và phiên bản', 'Delivery and recovery': 'Bàn giao và khôi phục',
   'Summary across {count} samples': 'Tổng hợp {count} sample', '{count} samples': '{count} sample',
   'Sample name': 'Tên sample', 'Sample link': 'Link sample', 'Samples': 'Các sample', 'Open sample': 'Mở sample',
-  'Overall evaluation (SDPF level)': 'Đánh giá tổng thể (mức SDPF)', 'Hide overall evaluation': 'Ẩn đánh giá tổng thể', 'e.g. EP 24 Uno': 'vd: EP 24 Uno', 'Add sample': 'Thêm sample', 'No samples rated yet.': 'Chưa đánh giá sample nào.',
+  'e.g. EP 24 Uno': 'vd: EP 24 Uno', 'Add sample': 'Thêm sample', 'No samples rated yet.': 'Chưa đánh giá sample nào.',
   'Save sample evaluation': 'Lưu đánh giá sample', 'Delete this sample evaluation?': 'Xóa đánh giá sample này?',
   'Notes and evidence': 'Ghi chú và bằng chứng', 'Mastery (this sample)': 'Mức thành thạo (sample này)',
   'Sign in': 'Đăng nhập', 'Signing in…': 'Đang đăng nhập…', 'Sign out': 'Đăng xuất',
