@@ -191,14 +191,4 @@ export const BASELINE_GUIDE: Record<BaselineId, string> = {
 export const BASELINE_NOTE = p('Does not add to creative tiers, but a level is not confirmed until the handoff standards and baseline are met.',
   'Không cộng vào mức sáng tạo, nhưng level chưa được xác nhận cho tới khi đạt chuẩn bàn giao và nền tảng kỹ thuật.');
 
-// Section 6 - LEVELS. Keyed by SdpfLevel (blank/below_baseline have no rule).
-export const LEVEL_GUIDE: { level: 'junior' | 'mid1' | 'mid2' | 'senior'; label: string; rule: string }[] = [
-  { level: 'junior', label: 'Junior', rule: p('All 8 criteria ≥ C.', 'Cả 8 tiêu chí ≥ C.') },
-  { level: 'mid1', label: 'Mid I', rule: p('At least 6 criteria ≥ B, AND no criterion below C.', 'Ít nhất 6 tiêu chí ≥ B, VÀ không tiêu chí nào dưới C.') },
-  { level: 'mid2', label: 'Mid II', rule: p('All 8 criteria ≥ B, AND at least 4 criteria ≥ A.', 'Cả 8 tiêu chí ≥ B, VÀ ít nhất 4 tiêu chí ≥ A.') },
-  { level: 'senior', label: 'Senior', rule: p('Mid II requirements, AND 1 Capstone (an S corroborated by a second sample), AND all 5 Reliability gates.',
-    'Đạt yêu cầu Mid II, VÀ 1 Capstone (một mức S được mẫu thứ hai xác nhận), VÀ đạt cả 5 cổng Reliability.') },
-];
-export const LEVEL_NOTE = p('Any criterion at D means Below pilot baseline: agree a development plan and re-sample the affected criteria.',
-  'Bất kỳ tiêu chí nào ở mức D nghĩa là Dưới mức sàn: thống nhất kế hoạch phát triển và lấy mẫu lại các tiêu chí bị ảnh hưởng.');
 export const TIERS_TITLE = p('All tiers for this criterion', 'Toàn bộ các mức của tiêu chí này');

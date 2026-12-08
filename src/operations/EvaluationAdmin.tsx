@@ -8,7 +8,7 @@ import {
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
-import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, LEVEL_GUIDE, LEVEL_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TIERS_TITLE, TierKey } from './sdpfGuide';
+import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TIERS_TITLE, TierKey } from './sdpfGuide';
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
@@ -135,7 +135,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
           {TECHNICAL_BASELINE.map(c => (
             <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
-              options={(['not_yet', 'supported', 'independent', 'na'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
+              options={(['not_yet', 'supported', 'independent'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
           ))}
         </div>
       </div>
@@ -146,10 +146,6 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <span className="text-xs text-gray-500">{t('A hint, not a decision - the recorded level below is what counts.')}</span>
       </div>
 
-      <ul className="bg-white/60 dark:bg-white/5 rounded-xl p-3 text-xs text-gray-600 space-y-1.5">
-        {LEVEL_GUIDE.map(g => <li key={g.level}><b>{t(g.label)}:</b> {t(g.rule)}</li>)}
-        <li className="text-gray-500">{t(LEVEL_NOTE)}</li>
-      </ul>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
         {t('Recorded level')}
         <select value={draft.level} onChange={e => setDraft(d => ({ ...d, level: e.target.value as SdpfLevel }))} className={`${input} !py-2 !text-sm`}>
@@ -232,7 +228,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           {TECHNICAL_BASELINE.map(c => (
             <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
-              options={(['not_yet', 'supported', 'independent', 'na'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
+              options={(['not_yet', 'supported', 'independent'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
           ))}
         </div>
       </div>

@@ -69,7 +69,7 @@ export type HandoffId = typeof HANDOFF_STANDARDS[number]['id'];
 
 export type BaselineStatus = 'not_yet' | 'supported' | 'independent' | 'na';
 export const BASELINE_LABEL: Record<BaselineStatus, string> = {
-  not_yet: 'Not yet demonstrated', supported: 'Demonstrated with support', independent: 'Demonstrated independently', na: 'Not applicable',
+  not_yet: 'Not good yet', supported: 'Sometimes makes mistakes', independent: 'Good', na: 'Not applicable',
 };
 export const TECHNICAL_BASELINE = [
   { id: 'proTools', label: 'Pro Tools operation' },
