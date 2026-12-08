@@ -4,7 +4,7 @@ import { card, input, primaryBtn, sectionTitle } from '../components/assessment/
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
   MASTERY_CRITERIA, OpsEvaluation, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, sampleStats, suggestedLevel,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
@@ -85,6 +85,12 @@ const TierGuide: React.FC = () => {
   );
 };
 
+// Recorded level, or (marked "suggested") the one computed from the samples.
+const LevelBadge: React.FC<{ level?: SdpfLevel; auto: SdpfLevel }> = ({ level, auto }) => {
+  const t = useT();
+  const shown = level || auto;
+  return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[shown])}{!level && auto && <span className="font-normal"> · {t('suggested')}</span>}</span>;
+};
 const toneOf = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined, fallback: string) =>
   list.find(o => o.value === v) ?? list.find(o => o.value === fallback)!;
 const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ className, children }) => (
@@ -92,7 +98,7 @@ const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ clas
 );
 
 // Saved overall evaluation, read-only. Only admins get the Edit button.
-const EvaluationView: React.FC<{ ev: OpsEvaluation; canEdit: boolean; onEdit: () => void }> = ({ ev, canEdit, onEdit }) => {
+const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canEdit: boolean; onEdit: () => void }> = ({ ev, sampleLevel, canEdit, onEdit }) => {
   const t = useT();
   const row = (key: string, label: string, chip: React.ReactNode) => (
     <li key={key} className="flex items-center justify-between gap-2 text-sm"><span className="text-gray-700">{label}</span>{chip}</li>
@@ -101,7 +107,7 @@ const EvaluationView: React.FC<{ ev: OpsEvaluation; canEdit: boolean; onEdit: ()
     <div className={`${card} space-y-4 mt-2`}>
       <div className="flex flex-wrap items-center gap-3">
         <h3 className={`${sectionTitle} flex-1`}>{t('Overall evaluation')}</h3>
-        <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy">{t(SDPF_LEVEL_LABEL[ev.level || ''])}</span>
+        <LevelBadge level={ev.level} auto={sampleLevel} />
         {canEdit && <button type="button" onClick={onEdit} className={primaryBtn}>{t('Edit')}</button>}
       </div>
       <div>
@@ -126,9 +132,10 @@ const EvaluationView: React.FC<{ ev: OpsEvaluation; canEdit: boolean; onEdit: ()
   );
 };
 
-const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, onSaved, onCancel }) => {
+const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; sampleLevel: SdpfLevel; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, sampleLevel, onSaved, onCancel }) => {
   const t = useT();
-  const [draft, setDraft] = useState<OpsEvaluation>(existing ?? emptyEvaluation(email));
+  // Level starts at what the samples suggest; the admin can change it.
+  const [draft, setDraft] = useState<OpsEvaluation>(() => { const d = existing ?? emptyEvaluation(email); return { ...d, level: d.level || sampleLevel }; });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showGuide, setShowGuide] = useState(false);
@@ -139,7 +146,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
     try {
       await saveEvaluation(uid, email, {
         mastery: draft.mastery, reliability: draft.reliability, handoff: draft.handoff, baseline: draft.baseline,
-        capstoneCorroborated: draft.capstoneCorroborated, level: draft.level || suggestion, notes: draft.notes ?? '',
+        capstoneCorroborated: draft.capstoneCorroborated, level: draft.level === sampleLevel && sampleLevel ? '' : draft.level || suggestion, // blank = follow the samples notes: draft.notes ?? '',
       });
       onSaved();
     } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
@@ -317,6 +324,7 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
       {mine.length > 0 && (
         <div className="bg-sky/40 rounded-2xl p-3 text-sm space-y-3">
           <p className="font-bold text-gray-800">{t('Summary across {count} samples', { count: mine.length })}</p>
+          <p className="text-gray-800"><b>{t('Suggested level from samples:')}</b> {t(SDPF_LEVEL_LABEL[levelFromSamples(mine)])}</p>
           <p className="text-xs text-gray-500">{t('Each badge is a tier that was given; ×N means N samples got that tier.')}</p>
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
             {stats.mastery.map(m => (
@@ -370,6 +378,7 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
   const [openEmail, setOpenEmail] = useState('');
   const [editing, setEditing] = useState(''); // email whose overall evaluation is being edited
   const active = members.items.filter(m => m.active);
+  const autoOf = (email: string) => levelFromSamples(samples.items.filter(s => s.email === email));
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
 
   return (
@@ -395,13 +404,13 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
                       <p className="text-xs text-gray-500">{m.email}</p>
                     </span>
                     <span className="text-xs text-gray-500 whitespace-nowrap">{t('{count} samples', { count: samples.items.filter(s => s.email === m.email).length })}</span>
-                    <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[ev?.level || ''])}</span>
+                    <LevelBadge level={ev?.level} auto={autoOf(m.email)} />
                     <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                   </button>
                   {open && (ev && editing !== m.email
-                    ? <EvaluationView ev={ev} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
+                    ? <EvaluationView ev={ev} sampleLevel={autoOf(m.email)} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
                     : canEdit
-                      ? <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />
+                      ? <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />
                       : <p className="text-sm text-gray-600 mt-2">{t('No overall evaluation yet.')}</p>)}
                   {open && <MemberSamples uid={uid} email={m.email} samples={samples} />}
                 </li>

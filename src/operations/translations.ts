@@ -72,6 +72,7 @@ export const vi: Record<string, string> = {
   'Summary across {count} samples': 'Tổng hợp {count} sample', '{count} samples': '{count} sample',
   'Overall evaluation': 'Đánh giá tổng thể', 'Mastery': 'Mức thành thạo', 'No overall evaluation yet.': 'Chưa có đánh giá tổng thể.',
   'Each badge is a tier that was given; ×N means N samples got that tier.': 'Mỗi nhãn là một mức đã được chấm; ×N nghĩa là có N sample được chấm mức đó.',
+  'suggested': 'gợi ý', 'Suggested level from samples:': 'Mức gợi ý từ các sample:',
   'Not rated': 'Chưa chấm', '{pass}/{total} passed': '{pass}/{total} đạt',
   'Sample name': 'Tên sample', 'Sample link': 'Link sample', 'Samples': 'Các sample', 'Open sample': 'Mở sample',
   'e.g. EP 24 Uno': 'vd: EP 24 Uno', 'Add sample': 'Thêm sample', 'No samples rated yet.': 'Chưa đánh giá sample nào.',

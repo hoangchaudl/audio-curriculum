@@ -157,6 +157,23 @@ export const suggestedLevel = (
   return base === 'mid2' && capstoneCorroborated && hasCapstone(mastery) && reliabilityGatesMet(reliability) ? 'senior' : base;
 };
 
+// Level suggested from a designer's rated samples, so evaluators never pick one.
+// Peak proficiency per criterion (SDPF: a level is the best work reliably shown);
+// a Capstone needs the same criterion at S in two samples; a Reliability gate
+// passes only if every sample says Pass.
+export const levelFromSamples = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'>[]): SdpfLevel => {
+  if (!samples.length) return '';
+  const mastery: Partial<Record<MasteryId, EvalTier>> = {};
+  for (const c of MASTERY_CRITERIA) {
+    const given = samples.map(s => s.mastery[c.id] ?? 'not_observed');
+    mastery[c.id] = given.reduce<EvalTier>((best, t) => (TIER_RANK[t] > TIER_RANK[best] ? t : best), 'not_observed');
+  }
+  const capstone = MASTERY_CRITERIA.some(c => samples.filter(s => s.mastery[c.id] === 'S').length >= 2);
+  const reliability: Partial<Record<ReliabilityId, ReliabilityStatus>> = {};
+  for (const c of RELIABILITY_CRITERIA) reliability[c.id] = samples.every(s => s.reliability?.[c.id] === 'pass') ? 'pass' : 'not_yet';
+  return suggestedLevel(mastery, reliability, capstone);
+};
+
 export type ContentType = 'sop' | 'checklist' | 'schedule' | 'resource' | 'workshop' | 'naming';
 export type ContentStatus = 'draft' | 'published' | 'archived';
 export interface OpsLink { label: string; url: string }

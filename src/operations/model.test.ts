@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEvaluate, sampleStats,
+  canEvaluate, levelFromSamples, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
@@ -146,5 +146,25 @@ describe('sampleStats', () => {
     expect(r.mastery.find(m => m.id === 'A2')!.counts).toEqual([]);
     expect(r.handoff.find(h => h.id === 'P1')).toMatchObject({ pass: 1, total: 2 });
     expect(r.handoff.find(h => h.id === 'P2')).toMatchObject({ pass: 0, total: 0 });
+  });
+});
+
+describe('levelFromSamples', () => {
+  const all = (tier: string) => Object.fromEntries(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2'].map(id => [id, tier]));
+  it('is blank without samples and takes the peak tier per criterion across samples', () => {
+    expect(levelFromSamples([])).toBe('');
+    // sample 1 covers narrative/sound at B, sample 2 covers music at B: together every criterion is B -> not Mid II but Mid I needs 6 >= B
+    const s1 = { mastery: { A1: 'B', A2: 'B', B1: 'B', B2: 'B', B3: 'B', B4: 'B' }, reliability: {} } as never;
+    const s2 = { mastery: { C1: 'B', C2: 'B' }, reliability: {} } as never;
+    expect(levelFromSamples([s1, s2])).toBe('mid1');
+    expect(levelFromSamples([{ mastery: all('D'), reliability: {} } as never])).toBe('below_baseline');
+  });
+  it('needs S twice for a Capstone and Pass on every sample for Senior', () => {
+    const base = { ...all('A'), A1: 'S' };
+    const pass = { consistency: 'pass', problemSolving: 'pass', discipline: 'pass', collaboration: 'pass', influence: 'pass' };
+    const one = { mastery: base, reliability: pass } as never;
+    expect(levelFromSamples([one])).toBe('mid2');
+    expect(levelFromSamples([one, one])).toBe('senior');
+    expect(levelFromSamples([one, { mastery: base, reliability: {} } as never])).toBe('mid2');
   });
 });
