@@ -287,22 +287,22 @@ describe('operations: SDPF evaluations', () => {
       await assertFails(setDoc(doc(as(uid), `operationsEvaluations/${emailOf(uid)}`), evaluation(uid)));
     }
   });
-  it('leadership and admins read and write evaluations', async () => {
-    for (const uid of ['opsLeader', 'opsAdmin']) {
-      const ref = doc(as(uid), `operationsEvaluations/${emailOf('opsDesigner')}`);
-      await assertSucceeds(setDoc(ref, evaluation(uid)));
-      await assertSucceeds(getDoc(ref));
-      await assertSucceeds(getDocs(collection(as(uid), 'operationsEvaluations')));
-      await assertSucceeds(deleteDoc(ref));
-    }
+  it('admins read and write evaluations; leadership only reads', async () => {
+    const ref = doc(as('opsAdmin'), `operationsEvaluations/${emailOf('opsDesigner')}`);
+    await assertSucceeds(setDoc(ref, evaluation('opsAdmin')));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(getDocs(collection(as('opsLeader'), 'operationsEvaluations')));
+    await assertFails(setDoc(doc(as('opsLeader'), `operationsEvaluations/${emailOf('opsDesigner')}`), evaluation('opsLeader')));
+    await assertFails(deleteDoc(doc(as('opsLeader'), `operationsEvaluations/${emailOf('opsDesigner')}`)));
+    await assertSucceeds(deleteDoc(ref));
   });
   it('rejects an email mismatch, an unknown tier/status, or a wrong doc id', async () => {
-    const ref = doc(as('opsLeader'), `operationsEvaluations/${emailOf('opsDesigner')}`);
-    await assertFails(setDoc(ref, evaluation('opsLeader', { email: emailOf('editor') })));
-    await assertFails(setDoc(ref, evaluation('opsLeader', { mastery: { A1: 'Z' } })));
-    await assertFails(setDoc(ref, evaluation('opsLeader', { level: 'expert' })));
-    await assertFails(setDoc(ref, evaluation('opsLeader', { extra: 'nope' })));
-    await assertSucceeds(setDoc(ref, evaluation('opsLeader')));
+    const ref = doc(as('opsAdmin'), `operationsEvaluations/${emailOf('opsDesigner')}`);
+    await assertFails(setDoc(ref, evaluation('opsAdmin', { email: emailOf('editor') })));
+    await assertFails(setDoc(ref, evaluation('opsAdmin', { mastery: { A1: 'Z' } })));
+    await assertFails(setDoc(ref, evaluation('opsAdmin', { level: 'expert' })));
+    await assertFails(setDoc(ref, evaluation('opsAdmin', { extra: 'nope' })));
+    await assertSucceeds(setDoc(ref, evaluation('opsAdmin')));
   });
 });
 
@@ -331,12 +331,12 @@ describe('operations: per-sample evaluations', () => {
       await assertFails(getDocs(collection(as(uid), 'operationsSampleEvaluations')));
     }
   });
-  it('named evaluators with Hub access use Evaluation; without access they do not', async () => {
+  it('named evaluators with Hub access read evaluations and write samples, not overall evaluations; without access nothing', async () => {
     await seed(db => setDoc(doc(db, 'operationsMembers/tuxedo@story.co'), { email: 'tuxedo@story.co', name: 'T', role: 'member', active: true, updatedAt: new Date(), updatedBy: 'admin' }));
     const t = asEmail('tux', 'tuxedo@story.co');
     await assertSucceeds(setDoc(doc(collection(t, 'operationsSampleEvaluations')), sample('tux')));
     await assertSucceeds(getDocs(collection(t, 'operationsMembers')));
-    await assertSucceeds(setDoc(doc(t, `operationsEvaluations/${emailOf('opsDesigner')}`), {
+    await assertFails(setDoc(doc(t, `operationsEvaluations/${emailOf('opsDesigner')}`), {
       email: emailOf('opsDesigner'), mastery: {}, reliability: {}, handoff: {}, baseline: {}, capstoneCorroborated: false,
       level: '', notes: '', updatedBy: 'tux', updatedAt: serverTimestamp(),
     }));

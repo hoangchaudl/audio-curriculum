@@ -363,7 +363,7 @@ export const OperationsApp: React.FC = () => {
   const page = (() => {
     if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
-    if (route.page === 'evaluation') return canEvaluate(access, session.email) ? <EvaluationPage uid={uid!} /> : <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
+    if (route.page === 'evaluation') return canEvaluate(access, session.email) ? <EvaluationPage uid={uid!} canEdit={access === 'admin'} /> : <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;

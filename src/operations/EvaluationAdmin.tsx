@@ -85,7 +85,48 @@ const TierGuide: React.FC = () => {
   );
 };
 
-const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; onSaved: () => void }> = ({ uid, email, existing, onSaved }) => {
+const toneOf = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined, fallback: string) =>
+  list.find(o => o.value === v) ?? list.find(o => o.value === fallback)!;
+const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ className, children }) => (
+  <span className={`text-xs font-bold rounded-md px-2 py-0.5 whitespace-nowrap ${className}`}>{children}</span>
+);
+
+// Saved overall evaluation, read-only. Only admins get the Edit button.
+const EvaluationView: React.FC<{ ev: OpsEvaluation; canEdit: boolean; onEdit: () => void }> = ({ ev, canEdit, onEdit }) => {
+  const t = useT();
+  const row = (key: string, label: string, chip: React.ReactNode) => (
+    <li key={key} className="flex items-center justify-between gap-2 text-sm"><span className="text-gray-700">{label}</span>{chip}</li>
+  );
+  return (
+    <div className={`${card} space-y-4 mt-2`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className={`${sectionTitle} flex-1`}>{t('Overall evaluation')}</h3>
+        <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy">{t(SDPF_LEVEL_LABEL[ev.level || ''])}</span>
+        {canEdit && <button type="button" onClick={onEdit} className={primaryBtn}>{t('Edit')}</button>}
+      </div>
+      <div>
+        <h4 className="font-bold text-sm text-gray-800 mb-1">{t('Mastery')}</h4>
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+          {MASTERY_CRITERIA.map(c => { const v = ev.mastery[c.id] ?? 'not_observed'; return row(c.id, `${c.id} - ${t(c.label)}`, <Chip className={TIER_BADGE[v]}>{t(TIER_LABEL[v])}</Chip>); })}
+        </ul>
+      </div>
+      {([
+        ['Reliability (gates Senior only)', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(RELIABILITY_OPTS, ev.reliability[c.id], 'not_yet'))))],
+        ['Handoff standards', HANDOFF_STANDARDS.map(c => row(c.id, `${c.id} - ${t(c.label)}`, (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(HANDOFF_OPTS, ev.handoff[c.id], 'pending'))))],
+        ['Technical baseline', TECHNICAL_BASELINE.map(c => row(c.id, t(c.label), (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(BASELINE_OPTS, ev.baseline[c.id], 'not_yet'))))],
+      ] as [string, React.ReactNode[]][]).map(([title, rows]) => (
+        <div key={title}>
+          <h4 className="font-bold text-sm text-gray-800 mb-1">{t(title)}</h4>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">{rows}</ul>
+        </div>
+      ))}
+      {ev.notes && <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.notes}</p>}
+      {ev.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(ev.updatedAt) })}</p>}
+    </div>
+  );
+};
+
+const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, onSaved, onCancel }) => {
   const t = useT();
   const [draft, setDraft] = useState<OpsEvaluation>(existing ?? emptyEvaluation(email));
   const [busy, setBusy] = useState(false);
@@ -179,6 +220,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy} onClick={save} className={primaryBtn}>{busy ? t('Saving…') : t('Save evaluation')}</button>
+        {onCancel && <button type="button" disabled={busy} onClick={onCancel} className="text-sm font-bold text-gray-600 hover:underline">{t('Cancel')}</button>}
         {existing?.updatedAt && <span className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(existing.updatedAt) })}</span>}
       </div>
     </div>
@@ -273,15 +315,27 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
       <h3 className={sectionTitle}>{t('Samples')}</h3>
       {samples.error && <Banner tone="error">{t(samples.error)}</Banner>}
       {mine.length > 0 && (
-        <div className="bg-sky/40 rounded-2xl p-3 text-xs space-y-2">
-          <p className="font-bold text-gray-700">{t('Summary across {count} samples', { count: mine.length })}</p>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+        <div className="bg-sky/40 rounded-2xl p-3 text-sm space-y-3">
+          <p className="font-bold text-gray-800">{t('Summary across {count} samples', { count: mine.length })}</p>
+          <p className="text-xs text-gray-500">{t('Each badge is a tier that was given; ×N means N samples got that tier.')}</p>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
             {stats.mastery.map(m => (
-              <li key={m.id} className="flex justify-between gap-2"><span>{m.id} - {t(m.label)}</span>
-                <b>{m.counts.length ? m.counts.map(c => `${c.tier}×${c.n}`).join(' ') : '-'}</b></li>
+              <li key={m.id} className="flex items-center justify-between gap-2"><span className="text-gray-700">{m.id} - {t(m.label)}</span>
+                <span className="flex gap-1 flex-wrap justify-end">{m.counts.length
+                  ? m.counts.map(c => <Chip key={c.tier} className={TIER_BADGE[c.tier]}>{c.tier}{c.n > 1 ? ` ×${c.n}` : ''}</Chip>)
+                  : <span className="text-xs italic text-gray-400">{t('Not rated')}</span>}</span></li>
             ))}
           </ul>
-          <p className="text-gray-700"><b>{t('Handoff standards')}:</b> {stats.handoff.map(h => `${h.id} ${h.total ? `${h.pass}/${h.total}` : '-'}`).join(' · ')}</p>
+          <div>
+            <p className="font-bold text-gray-800 mb-1">{t('Handoff standards')}</p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+              {stats.handoff.map(h => (
+                <li key={h.id} className="flex items-center justify-between gap-2"><span className="text-gray-700">{h.id} - {t(h.label)}</span>
+                  {h.total ? <Chip className={h.pass === h.total ? TONE.good : h.pass === 0 ? TONE.bad : TONE.mid}>{t('{pass}/{total} passed', { pass: h.pass, total: h.total })}</Chip>
+                    : <span className="text-xs italic text-gray-400">{t('Not rated')}</span>}</li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
       <ul className="divide-y divide-gray-100">
@@ -308,12 +362,13 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
 // Leadership/admin only (see firestore.rules operationsEvaluations and the
 // route guard in OperationsApp.tsx). Rates each active Audio Hub member
 // against the Sound Designer Proficiency Framework doc.
-export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
+export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ uid, canEdit }) => {
   const t = useT();
   const members = useOpsMembers(true);
   const evaluations = useOpsEvaluations(true);
   const samples = useOpsSampleEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
+  const [editing, setEditing] = useState(''); // email whose overall evaluation is being edited
   const active = members.items.filter(m => m.active);
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
 
@@ -334,7 +389,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
               const open = openEmail === m.email;
               return (
                 <li key={m.email} className="py-3">
-                  <button type="button" onClick={() => setOpenEmail(open ? '' : m.email)} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
+                  <button type="button" onClick={() => { setOpenEmail(open ? '' : m.email); setEditing(''); }} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
                     <span className="flex-1 min-w-[12rem]">
                       <p className="font-bold text-gray-800">{m.name || m.email}</p>
                       <p className="text-xs text-gray-500">{m.email}</p>
@@ -343,7 +398,11 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
                     <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[ev?.level || ''])}</span>
                     <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                   </button>
-                  {open && <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setOpenEmail('')} />}
+                  {open && (ev && editing !== m.email
+                    ? <EvaluationView ev={ev} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
+                    : canEdit
+                      ? <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />
+                      : <p className="text-sm text-gray-600 mt-2">{t('No overall evaluation yet.')}</p>)}
                   {open && <MemberSamples uid={uid} email={m.email} samples={samples} />}
                 </li>
               );
