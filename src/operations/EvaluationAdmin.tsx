@@ -1,5 +1,5 @@
 import { useT } from './language';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
@@ -8,46 +8,46 @@ import {
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
-import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TIERS_TITLE, TierKey } from './sdpfGuide';
+import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TierKey } from './sdpfGuide';
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
-const Select: React.FC<{
-  label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[];
-  hint?: string; detail?: string; note?: string; legend?: { title: string; rows: { key: string; text: string }[] };
-}> = ({ label, value, onChange, options, hint, detail, note, legend }) => {
+const Select: React.FC<{ label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[]; hint?: string }> = ({ label, value, onChange, options, hint }) => {
   const t = useT();
   return (
-  <div className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
-    <label className="flex flex-col gap-1">
-      {label}
-      {hint && <span className="font-normal text-gray-500">{t(hint)}</span>}
-      <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
-        {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
-      </select>
-    </label>
-    {detail && <p className="font-normal text-gray-700 bg-sky/40 rounded-lg px-2.5 py-1.5">{t(detail)}{note && <span className="block text-gray-500 mt-0.5">{t(note)}</span>}</p>}
-    {legend && (
-      <details className="font-normal text-gray-600">
-        <summary className="cursor-pointer font-bold text-brand">{t(legend.title)}</summary>
-        <ul className="mt-1 space-y-1">{legend.rows.map(r => <li key={r.key}><b>{r.key}:</b> {t(r.text)}</li>)}</ul>
-      </details>
-    )}
-  </div>
+  <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+    {label}
+    {hint && <span className="font-normal text-gray-500">{t(hint)}</span>}
+    <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
+      {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+    </select>
+  </label>
   );
 };
 
-// Mastery criterion with the doc's full wording: what it rates, what the
-// selected tier means, and every tier on demand.
+// Mastery criterion with the doc's full wording: every tier's meaning is
+// visible up front as a radio list, so evaluators compare before choosing.
 const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTier; onChange: (v: EvalTier) => void }> = ({ c, value, onChange }) => {
   const t = useT();
+  const name = useId();
   const g = MASTERY_GUIDE[c.id];
-  const detail = value === 'not_observed' ? TIER_GUIDE[0].label : g.tiers[value as TierKey];
+  const rows: { tier: EvalTier; text: string }[] = [
+    ...(['D', 'C', 'B', 'A', 'S'] as TierKey[]).map(k => ({ tier: k as EvalTier, text: g.tiers[k] })),
+    { tier: 'not_observed', text: TIER_GUIDE[0].label },
+  ];
   return (
-    <Select label={`${c.id} - ${t(c.label)}`} value={value} onChange={v => onChange(v as EvalTier)} hint={g.summary}
-      options={TIERS.map(tier => ({ value: tier, label: TIER_LABEL[tier] }))}
-      detail={detail} note={g.note}
-      legend={{ title: TIERS_TITLE, rows: (['D', 'C', 'B', 'A', 'S'] as TierKey[]).map(k => ({ key: k, text: g.tiers[k] })) }} />
+    <fieldset className="text-xs">
+      <legend className="font-semibold text-gray-700">{c.id} - {t(c.label)}</legend>
+      <p className="text-gray-500 mt-0.5">{t(g.summary)}{g.note && <> {t(g.note)}</>}</p>
+      <div role="radiogroup" aria-label={`${c.id} - ${t(c.label)}`} className="mt-1.5 space-y-1">
+        {rows.map(r => (
+          <label key={r.tier} className={`flex gap-2 items-start rounded-lg px-2.5 py-1.5 cursor-pointer border ${value === r.tier ? 'border-brand bg-brand/10' : 'border-gray-200 hover:bg-gray-50'}`}>
+            <input type="radio" name={name} checked={value === r.tier} onChange={() => onChange(r.tier)} className="mt-0.5" />
+            <span><b>{t(TIER_LABEL[r.tier])}</b>: <span className="text-gray-700">{t(r.text)}</span></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 };
 

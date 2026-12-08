@@ -191,4 +191,3 @@ export const BASELINE_GUIDE: Record<BaselineId, string> = {
 export const BASELINE_NOTE = p('Does not add to creative tiers, but a level is not confirmed until the handoff standards and baseline are met.',
   'Không cộng vào mức sáng tạo, nhưng level chưa được xác nhận cho tới khi đạt chuẩn bàn giao và nền tảng kỹ thuật.');
 
-export const TIERS_TITLE = p('All tiers for this criterion', 'Toàn bộ các mức của tiêu chí này');
