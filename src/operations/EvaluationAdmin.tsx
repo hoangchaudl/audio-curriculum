@@ -250,7 +250,6 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
   const evaluations = useOpsEvaluations(true);
   const samples = useOpsSampleEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
-  const [overall, setOverall] = useState(false);
   const active = members.items.filter(m => m.active);
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
 
@@ -271,7 +270,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
               const open = openEmail === m.email;
               return (
                 <li key={m.email} className="py-3">
-                  <button type="button" onClick={() => { setOpenEmail(open ? '' : m.email); setOverall(false); }} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
+                  <button type="button" onClick={() => setOpenEmail(open ? '' : m.email)} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
                     <span className="flex-1 min-w-[12rem]">
                       <p className="font-bold text-gray-800">{m.name || m.email}</p>
                       <p className="text-xs text-gray-500">{m.email}</p>
@@ -280,15 +279,8 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
                     <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[ev?.level || ''])}</span>
                     <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                   </button>
+                  {open && <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setOpenEmail('')} />}
                   {open && <MemberSamples uid={uid} email={m.email} samples={samples} />}
-                  {open && (
-                    <div className="mt-3">
-                      <button type="button" onClick={() => setOverall(o => !o)} aria-expanded={overall} className="text-xs font-bold text-brand hover:underline">
-                        {overall ? t('Hide overall evaluation') : t('Overall evaluation (SDPF level)')}
-                      </button>
-                      {overall && <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setOpenEmail('')} />}
-                    </div>
-                  )}
                 </li>
               );
             })}
