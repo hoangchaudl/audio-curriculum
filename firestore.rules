@@ -598,12 +598,13 @@ service cloud.firestore {
     }
 
     // SDPF overall evaluations: one rating per member. Evaluators (leadership,
-    // admins, named audio engineers) read; only admins write. Never
-    // readable by 'member' or 'editor' Operations roles.
+    // admins, named audio engineers) read and create it; only admins change or
+    // delete it afterwards. Never readable by 'member' or 'editor' Operations roles.
     match /operationsEvaluations/{email} {
       allow read: if isOpsEvaluator();
+      allow create: if isOpsEvaluator() && opsEvaluationValid(email);
+      allow update: if isOpsAdmin() && opsEvaluationValid(email);
       allow delete: if isOpsAdmin();
-      allow create, update: if isOpsAdmin() && opsEvaluationValid(email);
     }
     function opsEvaluationValid(email) {
       let d = request.resource.data;

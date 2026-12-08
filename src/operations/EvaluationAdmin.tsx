@@ -168,7 +168,7 @@ const SampleView: React.FC<{ sample: OpsSampleEvaluation; canEdit: boolean; onEd
   );
 };
 
-const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; sampleLevel: SdpfLevel; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, sampleLevel, onSaved, onCancel }) => {
+const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; sampleLevel: SdpfLevel; canPickLevel: boolean; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, sampleLevel, canPickLevel, onSaved, onCancel }) => {
   const t = useT();
   // Level starts at what the samples suggest; the admin can change it.
   const [draft, setDraft] = useState<OpsEvaluation>(() => { const d = existing ?? emptyEvaluation(email); return { ...d, level: d.level || sampleLevel }; });
@@ -249,12 +249,12 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <span className="text-xs text-gray-500">{t('A hint, not a decision - the recorded level below is what counts.')}</span>
       </div>
 
-      <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
+      {canPickLevel && <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
         {t('Recorded level')}
         <select value={draft.level} onChange={e => setDraft(d => ({ ...d, level: e.target.value as SdpfLevel }))} className={`${input} !py-2 !text-sm`}>
           {(['', 'below_baseline', 'junior', 'mid1', 'mid2', 'senior'] as SdpfLevel[]).map(l => <option key={l} value={l}>{t(SDPF_LEVEL_LABEL[l])}</option>)}
         </select>
-      </label>
+      </label>}
 
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes, evidence and development plan')}
@@ -453,9 +453,7 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
                   </button>
                   {open && (ev && editing !== m.email
                     ? <EvaluationView ev={ev} sampleLevel={autoOf(m.email)} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
-                    : canEdit
-                      ? <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />
-                      : <p className="text-sm text-gray-600 mt-2">{t('No overall evaluation yet.')}</p>)}
+                    : <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} canPickLevel={canEdit} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />)}
                   {open && <MemberSamples uid={uid} email={m.email} canEdit={canEdit} samples={samples} />}
                 </li>
               );
