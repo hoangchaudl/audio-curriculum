@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canEvaluate,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
@@ -123,5 +124,14 @@ describe('suggestedLevel (SDPF section 6)', () => {
     expect(suggestedLevel(allA, gates, true)).toBe('senior');
     expect(suggestedLevel(allA, gates, false)).toBe('mid2'); // Capstone not corroborated
     expect(suggestedLevel(allA, { ...gates, influence: 'not_yet' }, true)).toBe('mid2'); // a gate not passed
+  });
+});
+
+describe('canEvaluate', () => {
+  it('allows leadership/admin and the named evaluators who have access, nobody else', () => {
+    expect(canEvaluate('leadership', 'a@story.co')).toBe(true);
+    expect(canEvaluate('member', 'Tuxedo@story.co')).toBe(true);
+    expect(canEvaluate('none', 'tuxedo@story.co')).toBe(false);
+    expect(canEvaluate('editor', 'someone@story.co')).toBe(false);
   });
 });

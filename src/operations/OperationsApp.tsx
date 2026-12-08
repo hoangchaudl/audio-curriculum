@@ -7,7 +7,7 @@ import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, SECTIONS, canEdit, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -251,7 +251,7 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
   useEffect(() => setOpen(false), [route]);
   const links = [
     ...NAV,
-    ...(access === 'leadership' || access === 'admin'
+    ...(canEvaluate(access, session.email)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
       : []),
     ...(access === 'admin'
@@ -363,7 +363,7 @@ export const OperationsApp: React.FC = () => {
   const page = (() => {
     if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
-    if (route.page === 'evaluation') return (access === 'leadership' || access === 'admin') ? <EvaluationPage uid={uid!} /> : <p>{t("Only leadership and admins see evaluations.")}</p>;
+    if (route.page === 'evaluation') return canEvaluate(access, session.email) ? <EvaluationPage uid={uid!} /> : <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;

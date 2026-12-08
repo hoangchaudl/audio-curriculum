@@ -508,13 +508,15 @@ service cloud.firestore {
     }
     function isOpsReader() { return opsRoleIs(['member', 'leadership', 'editor', 'admin']); }
     function isOpsLeader() { return opsRoleIs(['leadership', 'admin']); }
+    // Leadership/admins plus the audio engineers who evaluate (must be active Hub members).
+    function isOpsEvaluator() { return isOpsLeader() || (isOpsReader() && tokenEmail() in ['tuxedo@story.co', 'duyly@story.co']); }
     function isOpsEditor() { return opsRoleIs(['editor', 'admin']); }
     function isOpsAdmin() { return opsRoleIs(['admin']); }
 
     // You read your own membership; Operations admins manage everyone's
     // (no self-grants: writing needs Operations admin already).
     match /operationsMembers/{email} {
-      allow read: if isOpsAdmin() || (isSignedIn() && tokenEmail() == email);
+      allow read: if isOpsAdmin() || isOpsEvaluator() || (isSignedIn() && tokenEmail() == email);
       allow create, update: if isOpsAdmin() && opsMemberValid(email);
       allow delete: if isOpsAdmin();
     }
@@ -598,8 +600,8 @@ service cloud.firestore {
     // SDPF evaluations: one rating per member, leadership/admin only. Never
     // readable by 'member' or 'editor' Operations roles.
     match /operationsEvaluations/{email} {
-      allow read, delete: if isOpsLeader();
-      allow create, update: if isOpsLeader() && opsEvaluationValid(email);
+      allow read, delete: if isOpsEvaluator();
+      allow create, update: if isOpsEvaluator() && opsEvaluationValid(email);
     }
     function opsEvaluationValid(email) {
       let d = request.resource.data;
@@ -619,6 +621,27 @@ service cloud.firestore {
              d.baseline.values().hasOnly(['not_yet', 'supported', 'independent', 'na']) &&
              d.get('capstoneCorroborated', false) is bool &&
              d.get('level', '') in ['', 'below_baseline', 'junior', 'mid1', 'mid2', 'senior'] &&
+             d.get('notes', '') is string && d.get('notes', '').size() <= 20000 &&
+             d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+    }
+
+    // Per-sample SDPF ratings (one doc per member + sample), leadership/admin/evaluators.
+    match /operationsSampleEvaluations/{id} {
+      allow read, delete: if isOpsEvaluator();
+      allow create, update: if isOpsEvaluator() && opsSampleEvaluationValid();
+    }
+    function opsSampleEvaluationValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['email', 'sample', 'link', 'mastery', 'handoff', 'notes', 'updatedBy', 'updatedAt']) &&
+             d.email is string && d.email == d.email.lower() && d.email.size() <= 254 &&
+             d.sample is string && d.sample.size() > 0 && d.sample.size() <= 200 &&
+             d.link is string && d.link.matches('^https?://.{1,2000}$') &&
+             d.get('mastery', {}) is map &&
+             d.mastery.keys().hasOnly(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2']) &&
+             d.mastery.values().hasOnly(['not_observed', 'D', 'C', 'B', 'A', 'S']) &&
+             d.get('handoff', {}) is map &&
+             d.handoff.keys().hasOnly(['P1', 'P2', 'P3', 'P4']) &&
+             d.handoff.values().hasOnly(['pending', 'pass', 'fail']) &&
              d.get('notes', '') is string && d.get('notes', '').size() <= 20000 &&
              d.updatedBy == request.auth.uid && d.updatedAt == request.time;
     }
