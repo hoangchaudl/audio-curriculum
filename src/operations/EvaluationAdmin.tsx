@@ -91,6 +91,13 @@ const LevelBadge: React.FC<{ level?: SdpfLevel; auto: SdpfLevel }> = ({ level, a
   const shown = level || auto;
   return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[shown])}{!level && auto && <span className="font-normal"> · {t('suggested')}</span>}</span>;
 };
+// One sample's own level, from its own ratings (blank until all 8 criteria are observed).
+const sampleLevel = (s: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'>) => suggestedLevel(s.mastery, s.reliability ?? {}, false);
+const SampleLevel: React.FC<{ sample: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'> }> = ({ sample }) => {
+  const t = useT();
+  const l = sampleLevel(sample);
+  return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{l ? t(SDPF_LEVEL_LABEL[l]) : t('Needs all 8 criteria')}</span>;
+};
 const toneOf = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined, fallback: string) =>
   list.find(o => o.value === v) ?? list.find(o => o.value === fallback)!;
 const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ className, children }) => (
@@ -294,6 +301,10 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           ))}
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-3 bg-sky/40 rounded-2xl p-3">
+        <span className="text-xs font-bold text-gray-600">{t('Level of this sample:')}</span>
+        <SampleLevel sample={draft} />
+      </div>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes and evidence')}
         <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
@@ -354,6 +365,7 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
               <button type="button" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? '' : s.id)} className="flex-1 flex items-center gap-2 text-left font-bold text-gray-800">
                 <span aria-hidden="true" className={`transition-transform ${openId === s.id ? 'rotate-90' : ''}`}>›</span>{s.sample}
               </button>
+              <SampleLevel sample={s} />
               <a href={s.link} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-brand hover:underline">{t('Open sample')}</a>
             </div>
             {openId === s.id && <SampleEditor uid={uid} email={email} sample={s} onDone={() => setOpenId('')} />}
