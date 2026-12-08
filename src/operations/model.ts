@@ -105,6 +105,20 @@ export const emptyEvaluation = (email: string): OpsEvaluation => (
   { id: email, email, mastery: {}, reliability: {}, handoff: {}, baseline: {}, capstoneCorroborated: false, level: '' }
 );
 
+// One rating of a single sample (name + link, e.g. "EP 24 Uno") by a sound designer.
+// operationsSampleEvaluations/{auto id}; leadership/admin only.
+export interface OpsSampleEvaluation {
+  id: string;
+  email: string;
+  sample: string;
+  link: string;
+  mastery: Partial<Record<MasteryId, EvalTier>>;
+  handoff: Partial<Record<HandoffId, HandoffStatus>>;
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 const TIER_RANK: Record<EvalTier, number> = { not_observed: -1, D: 0, C: 1, B: 2, A: 3, S: 4 };
 export const hasCapstone = (mastery: Partial<Record<MasteryId, EvalTier>>) => MASTERY_CRITERIA.some(c => mastery[c.id] === 'S');
 export const reliabilityGatesMet = (reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>) =>
@@ -182,6 +196,10 @@ export const opsAccessFor = (curriculumRole: string | undefined, member: Partial
   if (!member || member.active !== true) return 'none';
   return member.role === 'member' || member.role === 'leadership' || member.role === 'editor' || member.role === 'admin' ? member.role : 'none';
 };
+// Leadership/admins plus the audio engineers who evaluate samples. Keep in
+// step with isOpsEvaluator() in firestore.rules.
+export const EVALUATOR_EMAILS = ['tuxedo@story.co', 'duyly@story.co'];
+export const canEvaluate = (a: OpsAccess, email: string) => canSeeLeadership(a) || (a !== 'none' && EVALUATOR_EMAILS.includes(email.toLowerCase()));
 export const canEdit = (a: OpsAccess) => a === 'editor' || a === 'admin';
 // Leadership-only documents: read by leadership, authored and managed by admins only.
 export const canSeeLeadership = (a: OpsAccess) => a === 'leadership' || a === 'admin';

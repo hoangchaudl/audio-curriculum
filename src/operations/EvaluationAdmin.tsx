@@ -3,10 +3,10 @@ import React, { useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
-  MASTERY_CRITERIA, OpsEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
+  MASTERY_CRITERIA, OpsEvaluation, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
   SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, suggestedLevel,
 } from './model';
-import { friendlyError, saveEvaluation, useOpsEvaluations, useOpsMembers } from './data';
+import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
@@ -137,6 +137,98 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
   );
 };
 
+// Rates one sample (e.g. "EP 24 Uno") by one sound designer: mastery tiers +
+// handoff standards + notes. Each sample is its own doc.
+const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEvaluation; onDone: () => void }> = ({ uid, email, sample, onDone }) => {
+  const t = useT();
+  const [draft, setDraft] = useState(sample);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError('');
+    try { await fn(); onDone(); } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
+  };
+  return (
+    <div className={`${card} space-y-5 mt-2`}>
+      {error && <Banner tone="error">{t(error)}</Banner>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+          {t('Sample name')}
+          <input value={draft.sample} maxLength={200} placeholder={t('e.g. EP 24 Uno')} onChange={e => setDraft(d => ({ ...d, sample: e.target.value }))} className={`${input} !py-2 !text-sm`} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+          {t('Sample link')}
+          <input type="url" value={draft.link} maxLength={2000} placeholder="https://" onChange={e => setDraft(d => ({ ...d, link: e.target.value }))} className={`${input} !py-2 !text-sm`} />
+        </label>
+      </div>
+      <div>
+        <h3 className={sectionTitle}>{t('Mastery (this sample)')}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          {MASTERY_CRITERIA.map(c => (
+            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.mastery[c.id] ?? 'not_observed'}
+              onChange={v => setDraft(d => ({ ...d, mastery: { ...d.mastery, [c.id]: v as EvalTier } }))}
+              options={TIERS.map(tier => ({ value: tier, label: TIER_LABEL[tier] }))} />
+          ))}
+        </div>
+      </div>
+      <div>
+        <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          {HANDOFF_STANDARDS.map(c => (
+            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.handoff[c.id] ?? 'pending'}
+              onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
+              options={(['pending', 'pass', 'fail'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
+          ))}
+        </div>
+      </div>
+      <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+        {t('Notes and evidence')}
+        <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={busy || !draft.sample.trim() || !/^https?:\/\/\S+$/i.test(draft.link.trim())} className={primaryBtn}
+          onClick={() => run(() => saveSampleEvaluation(uid, sample.id || undefined, { email, sample: draft.sample, link: draft.link.trim(), mastery: draft.mastery, handoff: draft.handoff, notes: draft.notes ?? '' }))}>
+          {busy ? t('Saving…') : t('Save sample evaluation')}
+        </button>
+        {sample.id && <button type="button" disabled={busy} className="text-xs font-bold text-red-600 hover:underline"
+          onClick={() => window.confirm(t('Delete this sample evaluation?')) && run(() => deleteSampleEvaluation(sample.id))}>{t('Delete')}</button>}
+        {sample.updatedAt && <span className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(sample.updatedAt) })}</span>}
+      </div>
+    </div>
+  );
+};
+
+// Inside an opened member: their rated samples (name + link) and a form to add one.
+const MemberSamples: React.FC<{ uid: string; email: string }> = ({ uid, email }) => {
+  const t = useT();
+  const samples = useOpsSampleEvaluations(true);
+  const [openId, setOpenId] = useState(''); // sample id, or 'new'
+  const mine = samples.items.filter(s => s.email === email);
+  return (
+    <div className={`${card} space-y-3 mt-2`}>
+      <h3 className={sectionTitle}>{t('Samples')}</h3>
+      {samples.error && <Banner tone="error">{t(samples.error)}</Banner>}
+      <ul className="divide-y divide-gray-100">
+        {samples.loaded && mine.length === 0 && <li className="py-2 text-sm text-gray-600">{t('No samples rated yet.')}</li>}
+        {mine.map(s => (
+          <li key={s.id} className="py-2">
+            <div className="flex items-center gap-3">
+              <button type="button" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? '' : s.id)} className="flex-1 flex items-center gap-2 text-left font-bold text-gray-800">
+                <span aria-hidden="true" className={`transition-transform ${openId === s.id ? 'rotate-90' : ''}`}>›</span>{s.sample}
+              </button>
+              <a href={s.link} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-brand hover:underline">{t('Open sample')}</a>
+            </div>
+            {openId === s.id && <SampleEditor uid={uid} email={email} sample={s} onDone={() => setOpenId('')} />}
+          </li>
+        ))}
+      </ul>
+      {openId === 'new'
+        ? <SampleEditor uid={uid} email={email} sample={{ id: '', email, sample: '', link: '', mastery: {}, handoff: {} }} onDone={() => setOpenId('')} />
+        : <button type="button" onClick={() => setOpenId('new')} className={primaryBtn}>{t('Add sample')}</button>}
+    </div>
+  );
+};
+
 // Leadership/admin only (see firestore.rules operationsEvaluations and the
 // route guard in OperationsApp.tsx). Rates each active Audio Hub member
 // against the Sound Designer Proficiency Framework doc.
@@ -145,6 +237,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
   const members = useOpsMembers(true);
   const evaluations = useOpsEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
+  const [overall, setOverall] = useState(false);
   const active = members.items.filter(m => m.active);
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
 
@@ -152,7 +245,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
     <div className="space-y-5">
       <header>
         <h1 className="font-display font-bold text-2xl text-gray-800">{t('Evaluation')}</h1>
-        <p className="text-sm text-gray-600">{t('Rate each Audio Hub member against the Sound Designer Proficiency Framework (SDPF). Visible to leadership and admins only - members never see this page.')}</p>
+        <p className="text-sm text-gray-600">{t('Rate each Audio Hub member against the Sound Designer Proficiency Framework (SDPF). Visible to leadership, admins and the audio engineer evaluators only - members never see this page.')}</p>
       </header>
       {(members.error || evaluations.error) && <Banner tone="error">{t(members.error || evaluations.error || '')}</Banner>}
       <section className={card}>
@@ -165,7 +258,7 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
               const open = openEmail === m.email;
               return (
                 <li key={m.email} className="py-3">
-                  <button type="button" onClick={() => setOpenEmail(open ? '' : m.email)} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
+                  <button type="button" onClick={() => { setOpenEmail(open ? '' : m.email); setOverall(false); }} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
                     <span className="flex-1 min-w-[12rem]">
                       <p className="font-bold text-gray-800">{m.name || m.email}</p>
                       <p className="text-xs text-gray-500">{m.email}</p>
@@ -173,7 +266,15 @@ export const EvaluationPage: React.FC<{ uid: string }> = ({ uid }) => {
                     <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[ev?.level || ''])}</span>
                     <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
                   </button>
-                  {open && <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setOpenEmail('')} />}
+                  {open && <MemberSamples uid={uid} email={m.email} />}
+                  {open && (
+                    <div className="mt-3">
+                      <button type="button" onClick={() => setOverall(o => !o)} aria-expanded={overall} className="text-xs font-bold text-brand hover:underline">
+                        {overall ? t('Hide overall evaluation') : t('Overall evaluation (SDPF level)')}
+                      </button>
+                      {overall && <MemberEditor uid={uid} email={m.email} existing={ev} onSaved={() => setOpenEmail('')} />}
+                    </div>
+                  )}
                 </li>
               );
             })}

@@ -8,7 +8,7 @@ import {
   DocumentData, Timestamp, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsRole, canSeeLeadership, opsAccessFor } from './model';
+import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsRole, canSeeLeadership, opsAccessFor } from './model';
 
 export interface OpsSession {
   loading: boolean;
@@ -163,6 +163,19 @@ export const useOpsEvaluations = (enabled: boolean) => {
   return state;
 };
 
+export const useOpsSampleEvaluations = (enabled: boolean) => {
+  const [state, setState] = useState<{ items: OpsSampleEvaluation[]; loaded: boolean; error: string | null }>({ items: [], loaded: false, error: null });
+  useEffect(() => {
+    setState({ items: [], loaded: false, error: null });
+    if (!enabled) return;
+    return onSnapshot(collection(db, 'operationsSampleEvaluations'), snap => setState({
+      items: snap.docs.map(d => ({ id: d.id, ...isoOf(d.data()) }) as OpsSampleEvaluation).sort((a, b) => a.sample.localeCompare(b.sample)),
+      loaded: true, error: null,
+    }), err => setState({ items: [], loaded: true, error: friendlyError(err) }));
+  }, [enabled]);
+  return state;
+};
+
 export const friendlyError = (err: unknown): string => {
   const code = (err as { code?: string })?.code ?? '';
   if (code === 'permission-denied') return "You don't have permission to do that. Your access may have changed - refresh to check.";
@@ -216,3 +229,12 @@ export const saveEvaluation = (uid: string, email: string, fields: Omit<OpsEvalu
   return setDoc(doc(db, 'operationsEvaluations', e), { email: e, ...fields, ...stamp(uid) });
 };
 
+
+// id omitted = new sample. Resolves once the server accepted the write.
+export const saveSampleEvaluation = async (uid: string, id: string | undefined, fields: Omit<OpsSampleEvaluation, 'id' | 'updatedAt' | 'updatedBy'>) => {
+  const ref = id ? doc(db, 'operationsSampleEvaluations', id) : doc(collection(db, 'operationsSampleEvaluations'));
+  await setDoc(ref, { ...fields, email: fields.email.trim().toLowerCase(), sample: fields.sample.trim(), link: fields.link.trim(), ...stamp(uid) });
+  return ref.id;
+};
+
+export const deleteSampleEvaluation = (id: string) => deleteDoc(doc(db, 'operationsSampleEvaluations', id));
