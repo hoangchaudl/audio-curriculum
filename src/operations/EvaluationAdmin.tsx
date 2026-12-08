@@ -8,18 +8,46 @@ import {
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
+import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, LEVEL_GUIDE, LEVEL_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TIERS_TITLE, TierKey } from './sdpfGuide';
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
-const Select: React.FC<{ label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[] }> = ({ label, value, onChange, options }) => {
+const Select: React.FC<{
+  label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[];
+  hint?: string; detail?: string; note?: string; legend?: { title: string; rows: { key: string; text: string }[] };
+}> = ({ label, value, onChange, options, hint, detail, note, legend }) => {
   const t = useT();
   return (
-  <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
-    {label}
-    <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
-      {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
-    </select>
-  </label>
+  <div className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+    <label className="flex flex-col gap-1">
+      {label}
+      {hint && <span className="font-normal text-gray-500">{t(hint)}</span>}
+      <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
+        {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+      </select>
+    </label>
+    {detail && <p className="font-normal text-gray-700 bg-sky/40 rounded-lg px-2.5 py-1.5">{t(detail)}{note && <span className="block text-gray-500 mt-0.5">{t(note)}</span>}</p>}
+    {legend && (
+      <details className="font-normal text-gray-600">
+        <summary className="cursor-pointer font-bold text-brand">{t(legend.title)}</summary>
+        <ul className="mt-1 space-y-1">{legend.rows.map(r => <li key={r.key}><b>{r.key}:</b> {t(r.text)}</li>)}</ul>
+      </details>
+    )}
+  </div>
+  );
+};
+
+// Mastery criterion with the doc's full wording: what it rates, what the
+// selected tier means, and every tier on demand.
+const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTier; onChange: (v: EvalTier) => void }> = ({ c, value, onChange }) => {
+  const t = useT();
+  const g = MASTERY_GUIDE[c.id];
+  const detail = value === 'not_observed' ? TIER_GUIDE[0].label : g.tiers[value as TierKey];
+  return (
+    <Select label={`${c.id} - ${t(c.label)}`} value={value} onChange={v => onChange(v as EvalTier)} hint={g.summary}
+      options={TIERS.map(tier => ({ value: tier, label: TIER_LABEL[tier] }))}
+      detail={detail} note={g.note}
+      legend={{ title: TIERS_TITLE, rows: (['D', 'C', 'B', 'A', 'S'] as TierKey[]).map(k => ({ key: k, text: g.tiers[k] })) }} />
   );
 };
 
@@ -57,11 +85,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       {MASTERY_GROUPS.map(group => (
         <div key={group}>
           <h3 className={sectionTitle}>{t(group)}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          <div className="grid grid-cols-1 gap-3 mt-2">
             {MASTERY_CRITERIA.filter(c => c.group === group).map(c => (
-              <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.mastery[c.id] ?? 'not_observed'}
-                onChange={v => setDraft(d => ({ ...d, mastery: { ...d.mastery, [c.id]: v as EvalTier } }))}
-                options={TIERS.map(tier => ({ value: tier, label: TIER_LABEL[tier] }))} />
+              <MasteryField key={c.id} c={c} value={draft.mastery[c.id] ?? 'not_observed'} onChange={v => setDraft(d => ({ ...d, mastery: { ...d.mastery, [c.id]: v as EvalTier } }))} />
             ))}
           </div>
         </div>
@@ -80,9 +106,10 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
 
       <div>
         <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <Select key={c.id} label={t(c.label)} value={draft.reliability[c.id] ?? 'not_yet'}
+            <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
               options={(['not_yet', 'pass', 'concern'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
           ))}
@@ -91,9 +118,10 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
 
       <div>
         <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.handoff[c.id] ?? 'pending'}
+            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
               onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
               options={(['pending', 'pass', 'fail'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
           ))}
@@ -102,9 +130,10 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
 
       <div>
         <h3 className={sectionTitle}>{t('Technical baseline')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <Select key={c.id} label={t(c.label)} value={draft.baseline[c.id] ?? 'not_yet'}
+            <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
               options={(['not_yet', 'supported', 'independent', 'na'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
           ))}
@@ -117,6 +146,10 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <span className="text-xs text-gray-500">{t('A hint, not a decision - the recorded level below is what counts.')}</span>
       </div>
 
+      <ul className="bg-white/60 dark:bg-white/5 rounded-xl p-3 text-xs text-gray-600 space-y-1.5">
+        {LEVEL_GUIDE.map(g => <li key={g.level}><b>{t(g.label)}:</b> {t(g.rule)}</li>)}
+        <li className="text-gray-500">{t(LEVEL_NOTE)}</li>
+      </ul>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
         {t('Recorded level')}
         <select value={draft.level} onChange={e => setDraft(d => ({ ...d, level: e.target.value as SdpfLevel }))} className={`${input} !py-2 !text-sm`}>
@@ -164,19 +197,18 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Mastery (this sample)')}</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {MASTERY_CRITERIA.map(c => (
-            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.mastery[c.id] ?? 'not_observed'}
-              onChange={v => setDraft(d => ({ ...d, mastery: { ...d.mastery, [c.id]: v as EvalTier } }))}
-              options={TIERS.map(tier => ({ value: tier, label: TIER_LABEL[tier] }))} />
+            <MasteryField key={c.id} c={c} value={draft.mastery[c.id] ?? 'not_observed'} onChange={v => setDraft(d => ({ ...d, mastery: { ...d.mastery, [c.id]: v as EvalTier } }))} />
           ))}
         </div>
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <Select key={c.id} label={t(c.label)} value={draft.reliability[c.id] ?? 'not_yet'}
+            <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
               options={(['not_yet', 'pass', 'concern'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
           ))}
@@ -184,9 +216,10 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} value={draft.handoff[c.id] ?? 'pending'}
+            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
               onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
               options={(['pending', 'pass', 'fail'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
           ))}
@@ -194,9 +227,10 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Technical baseline')}</h3>
+        <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <Select key={c.id} label={t(c.label)} value={draft.baseline[c.id] ?? 'not_yet'}
+            <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
               onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
               options={(['not_yet', 'supported', 'independent', 'na'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
           ))}

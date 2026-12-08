@@ -1,5 +1,8 @@
 // Interface text only. Team-authored documents and naming tokens stay as entered.
+import { SDPF_VI } from './sdpfGuide';
+
 export const vi: Record<string, string> = {
+  ...SDPF_VI,
   'Schedule Link': 'Liên kết lịch', 'Workshop': 'Workshop', 'Title Assignment': 'Phân công tựa phim', 'Resource': 'Tài nguyên',
   'Could not check your Audio Hub access. Check your connection and refresh.': 'Không thể kiểm tra quyền Audio Hub. Hãy kiểm tra kết nối và tải lại trang.',
   '{count} draft is waiting for review': '{count} bản nháp đang chờ duyệt',

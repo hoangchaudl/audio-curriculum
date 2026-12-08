@@ -343,6 +343,10 @@ describe('operations: per-sample evaluations', () => {
     const d = asEmail('duy', 'duyly@story.co'); // no membership
     await assertFails(setDoc(doc(collection(d, 'operationsSampleEvaluations')), sample('duy')));
   });
+  it('accepts a sample with every map left empty (the UI default)', async () => {
+    const col = collection(as('opsLeader'), 'operationsSampleEvaluations');
+    await assertSucceeds(setDoc(doc(col), sample('opsLeader', { mastery: {}, reliability: {}, handoff: {}, baseline: {} })));
+  });
   it('rejects a bad link, empty name, unknown tier or extra field', async () => {
     const col = collection(as('opsLeader'), 'operationsSampleEvaluations');
     await assertFails(setDoc(doc(col), sample('opsLeader', { link: 'javascript:alert(1)' })));
