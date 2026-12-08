@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Draft, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters, miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, validateDraft } from './model';
+import {
+  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
+  miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
+} from './model';
 
 const draft = (over: Partial<Draft> = {}): Draft => ({
   title: 'T', summary: '', body: '', category: '', workflows: [], owner: '', effectiveDate: '', linksText: '', itemsText: '', ...over,
@@ -93,5 +96,32 @@ describe('sheetsEmbedUrl', () => {
     expect(sheetsEmbedUrl('https://docs.google.com/spreadsheets/d/abc/edit')).toBe('https://docs.google.com/spreadsheets/d/abc/preview');
     expect(sheetsEmbedUrl('https://docs.google.com/document/d/abc/edit')).toBe('');
     expect(sheetsEmbedUrl('https://docs.google.com.evil.com/spreadsheets/d/abc')).toBe('');
+  });
+});
+
+describe('suggestedLevel (SDPF section 6)', () => {
+  const mastery = (tiers: EvalTier[]): Partial<Record<MasteryId, EvalTier>> => {
+    const ids: MasteryId[] = ['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2'];
+    return Object.fromEntries(ids.map((id, i) => [id, tiers[i]]));
+  };
+  it("the doc's own example (8≥B, 4≥A, no Capstone) meets Mid II", () => {
+    expect(suggestedLevel(mastery(['A', 'A', 'A', 'B', 'B', 'B', 'A', 'B']), {}, false)).toBe('mid2');
+  });
+  it('any criterion at D is below pilot baseline, even with everything else high', () => {
+    expect(suggestedLevel(mastery(['D', 'S', 'S', 'S', 'S', 'S', 'S', 'S']), {}, false)).toBe('below_baseline');
+  });
+  it('a criterion never observed falls back to no suggestion yet, not a tier', () => {
+    expect(suggestedLevel(mastery(['C', 'C', 'C', 'C', 'C', 'C', 'C', 'not_observed']), {}, false)).toBe('');
+  });
+  it('all ≥ C is Junior; 6 ≥ B and none below C is Mid I', () => {
+    expect(suggestedLevel(mastery(['C', 'C', 'C', 'C', 'C', 'C', 'C', 'C']), {}, false)).toBe('junior');
+    expect(suggestedLevel(mastery(['B', 'B', 'B', 'B', 'B', 'B', 'C', 'C']), {}, false)).toBe('mid1');
+  });
+  it('Senior needs Mid II + a corroborated Capstone + all 5 Reliability gates', () => {
+    const allA = mastery(['A', 'A', 'A', 'A', 'S', 'A', 'A', 'A']);
+    const gates = { consistency: 'pass', problemSolving: 'pass', discipline: 'pass', collaboration: 'pass', influence: 'pass' } as const;
+    expect(suggestedLevel(allA, gates, true)).toBe('senior');
+    expect(suggestedLevel(allA, gates, false)).toBe('mid2'); // Capstone not corroborated
+    expect(suggestedLevel(allA, { ...gates, influence: 'not_yet' }, true)).toBe('mid2'); // a gate not passed
   });
 });

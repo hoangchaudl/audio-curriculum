@@ -595,6 +595,34 @@ service cloud.firestore {
               (d.status == 'published' && d.publishedAt == request.time && d.publishedBy == request.auth.uid));
     }
 
+    // SDPF evaluations: one rating per member, leadership/admin only. Never
+    // readable by 'member' or 'editor' Operations roles.
+    match /operationsEvaluations/{email} {
+      allow read, delete: if isOpsLeader();
+      allow create, update: if isOpsLeader() && opsEvaluationValid(email);
+    }
+    function opsEvaluationValid(email) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['email', 'mastery', 'reliability', 'handoff', 'baseline', 'capstoneCorroborated', 'level', 'notes', 'updatedBy', 'updatedAt']) &&
+             d.email == email && email == email.lower() && email.size() <= 254 &&
+             d.get('mastery', {}) is map &&
+             d.mastery.keys().hasOnly(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2']) &&
+             d.mastery.values().hasOnly(['not_observed', 'D', 'C', 'B', 'A', 'S']) &&
+             d.get('reliability', {}) is map &&
+             d.reliability.keys().hasOnly(['consistency', 'problemSolving', 'discipline', 'collaboration', 'influence']) &&
+             d.reliability.values().hasOnly(['not_yet', 'pass', 'concern']) &&
+             d.get('handoff', {}) is map &&
+             d.handoff.keys().hasOnly(['P1', 'P2', 'P3', 'P4']) &&
+             d.handoff.values().hasOnly(['pending', 'pass', 'fail']) &&
+             d.get('baseline', {}) is map &&
+             d.baseline.keys().hasOnly(['proTools', 'dialoguePrep', 'dialogueLevel', 'sfx', 'musicEditing', 'processing', 'pictureVersion', 'delivery']) &&
+             d.baseline.values().hasOnly(['not_yet', 'supported', 'independent', 'na']) &&
+             d.get('capstoneCorroborated', false) is bool &&
+             d.get('level', '') in ['', 'below_baseline', 'junior', 'mid1', 'mid2', 'senior'] &&
+             d.get('notes', '') is string && d.get('notes', '').size() <= 20000 &&
+             d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+    }
+
     // Deny everything else by default (no catch-all open rule).
   }
 }
