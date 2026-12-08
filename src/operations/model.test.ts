@@ -108,7 +108,7 @@ describe('suggestedLevel (SDPF section 6)', () => {
   it("the doc's own example (8≥B, 4≥A, no Capstone) meets Mid II", () => {
     expect(suggestedLevel(mastery(['A', 'A', 'A', 'B', 'B', 'B', 'A', 'B']), {}, false)).toBe('mid2');
   });
-  it('any criterion at D is below pilot baseline, even with everything else high', () => {
+  it('any criterion at D is below Junior, even with everything else high', () => {
     expect(suggestedLevel(mastery(['D', 'S', 'S', 'S', 'S', 'S', 'S', 'S']), {}, false)).toBe('below_baseline');
   });
   it('a criterion never observed falls back to no suggestion yet, not a tier', () => {
@@ -137,7 +137,7 @@ describe('canEvaluate', () => {
 });
 
 describe('sampleStats', () => {
-  it('counts tiers per criterion and handoff passes, ignoring unobserved/pending', () => {
+  it('counts tiers per criterion and handoff passes out of the samples that rated it', () => {
     const r = sampleStats([
       { mastery: { A1: 'B', A2: 'not_observed' }, handoff: { P1: 'pass', P2: 'pending' } },
       { mastery: { A1: 'B' }, handoff: { P1: 'fail' } },
@@ -145,7 +145,8 @@ describe('sampleStats', () => {
     expect(r.mastery.find(m => m.id === 'A1')!.counts).toEqual([{ tier: 'B', n: 2 }]);
     expect(r.mastery.find(m => m.id === 'A2')!.counts).toEqual([]);
     expect(r.handoff.find(h => h.id === 'P1')).toMatchObject({ pass: 1, total: 2 });
-    expect(r.handoff.find(h => h.id === 'P2')).toMatchObject({ pass: 0, total: 0 });
+    expect(r.handoff.find(h => h.id === 'P2')).toMatchObject({ pass: 0, total: 1 }); // "sometimes" is a rating
+    expect(r.handoff.find(h => h.id === 'P3')).toMatchObject({ pass: 0, total: 0 }); // unrated
   });
 });
 

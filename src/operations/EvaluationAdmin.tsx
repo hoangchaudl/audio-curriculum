@@ -66,9 +66,17 @@ const LevelField: React.FC<{ badge?: string; title: string; hint: string; value:
             <span className={`text-xs font-bold rounded-md px-2 py-0.5 ${TONE[o.tone]}`}>{t(o.label)}</span>
           </label>
         ))}
+        {value ? <button type="button" onClick={() => onChange('')} className="text-xs font-bold text-gray-500 hover:underline px-2">{t('Clear')}</button>
+          : <span className="text-xs italic text-gray-400 self-center px-2">{t('Not rated')}</span>}
       </div>
     </div>
   );
+};
+// Set a key, or drop it when cleared (v === ''): absent means "not rated".
+const withKey = <T extends string>(obj: Partial<Record<string, T>>, id: string, v: string) => {
+  const next = { ...obj };
+  if (v) next[id] = v as T; else delete next[id];
+  return next;
 };
 const opts = <T extends string>(order: readonly T[], labels: Record<T, string>) =>
   order.map((v, i) => ({ value: v, label: labels[v], tone: (['bad', 'mid', 'good'] as const)[i] }));
@@ -91,18 +99,44 @@ const LevelBadge: React.FC<{ level?: SdpfLevel; auto: SdpfLevel }> = ({ level, a
   const shown = level || auto;
   return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[shown])}{!level && auto && <span className="font-normal"> · {t('suggested')}</span>}</span>;
 };
-const toneOf = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined, fallback: string) =>
-  list.find(o => o.value === v) ?? list.find(o => o.value === fallback)!;
+// One sample's own level, from its own ratings (blank until all 8 criteria are observed).
+const sampleLevel = (s: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'>) => suggestedLevel(s.mastery, s.reliability ?? {}, false);
+const SampleLevel: React.FC<{ sample: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'> }> = ({ sample }) => {
+  const t = useT();
+  const l = sampleLevel(sample);
+  return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{l ? t(SDPF_LEVEL_LABEL[l]) : t('Needs all 8 criteria')}</span>;
+};
 const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ className, children }) => (
   <span className={`text-xs font-bold rounded-md px-2 py-0.5 whitespace-nowrap ${className}`}>{children}</span>
 );
 
-// Saved overall evaluation, read-only. Only admins get the Edit button.
-const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canEdit: boolean; onEdit: () => void }> = ({ ev, sampleLevel, canEdit, onEdit }) => {
+// Read-only ratings (overall evaluation or one sample). Unrated items say so.
+const RatingsView: React.FC<{ r: Pick<OpsEvaluation, 'mastery' | 'reliability' | 'handoff' | 'baseline'> }> = ({ r }) => {
   const t = useT();
   const row = (key: string, label: string, chip: React.ReactNode) => (
     <li key={key} className="flex items-center justify-between gap-2 text-sm"><span className="text-gray-700">{label}</span>{chip}</li>
   );
+  const level = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined) => {
+    const o = list.find(x => x.value === v);
+    return o ? <Chip className={TONE[o.tone]}>{t(o.label)}</Chip> : <span className="text-xs italic text-gray-400">{t('Not rated')}</span>;
+  };
+  const groups: [string, React.ReactNode[]][] = [
+    ['Mastery', MASTERY_CRITERIA.map(c => { const v = r.mastery[c.id] ?? 'not_observed'; return row(c.id, `${c.id} - ${t(c.label)}`, <Chip className={TIER_BADGE[v]}>{t(TIER_LABEL[v])}</Chip>); })],
+    ['Reliability (gates Senior only)', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), level(RELIABILITY_OPTS, r.reliability?.[c.id])))],
+    ['Handoff standards', HANDOFF_STANDARDS.map(c => row(c.id, `${c.id} - ${t(c.label)}`, level(HANDOFF_OPTS, r.handoff?.[c.id])))],
+    ['Technical baseline', TECHNICAL_BASELINE.map(c => row(c.id, t(c.label), level(BASELINE_OPTS, r.baseline?.[c.id])))],
+  ];
+  return <>{groups.map(([title, rows]) => (
+    <div key={title}>
+      <h4 className="font-bold text-sm text-gray-800 mb-1">{t(title)}</h4>
+      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">{rows}</ul>
+    </div>
+  ))}</>;
+};
+
+// Saved overall evaluation, read-only. Only admins get the Edit button.
+const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canEdit: boolean; onEdit: () => void }> = ({ ev, sampleLevel, canEdit, onEdit }) => {
+  const t = useT();
   return (
     <div className={`${card} space-y-4 mt-2`}>
       <div className="flex flex-wrap items-center gap-3">
@@ -110,29 +144,31 @@ const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canE
         <LevelBadge level={ev.level} auto={sampleLevel} />
         {canEdit && <button type="button" onClick={onEdit} className={primaryBtn}>{t('Edit')}</button>}
       </div>
-      <div>
-        <h4 className="font-bold text-sm text-gray-800 mb-1">{t('Mastery')}</h4>
-        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
-          {MASTERY_CRITERIA.map(c => { const v = ev.mastery[c.id] ?? 'not_observed'; return row(c.id, `${c.id} - ${t(c.label)}`, <Chip className={TIER_BADGE[v]}>{t(TIER_LABEL[v])}</Chip>); })}
-        </ul>
-      </div>
-      {([
-        ['Reliability (gates Senior only)', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(RELIABILITY_OPTS, ev.reliability[c.id], 'not_yet'))))],
-        ['Handoff standards', HANDOFF_STANDARDS.map(c => row(c.id, `${c.id} - ${t(c.label)}`, (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(HANDOFF_OPTS, ev.handoff[c.id], 'pending'))))],
-        ['Technical baseline', TECHNICAL_BASELINE.map(c => row(c.id, t(c.label), (o => <Chip className={TONE[o.tone]}>{t(o.label)}</Chip>)(toneOf(BASELINE_OPTS, ev.baseline[c.id], 'not_yet'))))],
-      ] as [string, React.ReactNode[]][]).map(([title, rows]) => (
-        <div key={title}>
-          <h4 className="font-bold text-sm text-gray-800 mb-1">{t(title)}</h4>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">{rows}</ul>
-        </div>
-      ))}
+      <RatingsView r={ev} />
       {ev.notes && <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.notes}</p>}
       {ev.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(ev.updatedAt) })}</p>}
     </div>
   );
 };
 
-const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; sampleLevel: SdpfLevel; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, sampleLevel, onSaved, onCancel }) => {
+// One saved sample, read-only. Only admins can edit or delete it.
+const SampleView: React.FC<{ sample: OpsSampleEvaluation; canEdit: boolean; onEdit: () => void }> = ({ sample, canEdit, onEdit }) => {
+  const t = useT();
+  return (
+    <div className={`${card} space-y-4 mt-2`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <SampleLevel sample={sample} />
+        <span className="flex-1" />
+        {canEdit && <button type="button" onClick={onEdit} className={primaryBtn}>{t('Edit')}</button>}
+      </div>
+      <RatingsView r={{ ...sample, reliability: sample.reliability ?? {}, baseline: sample.baseline ?? {} }} />
+      {sample.notes && <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{sample.notes}</p>}
+      {sample.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(sample.updatedAt) })}</p>}
+    </div>
+  );
+};
+
+const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluation; sampleLevel: SdpfLevel; canPickLevel: boolean; onSaved: () => void; onCancel?: () => void }> = ({ uid, email, existing, sampleLevel, canPickLevel, onSaved, onCancel }) => {
   const t = useT();
   // Level starts at what the samples suggest; the admin can change it.
   const [draft, setDraft] = useState<OpsEvaluation>(() => { const d = existing ?? emptyEvaluation(email); return { ...d, level: d.level || sampleLevel }; });
@@ -182,7 +218,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))} options={RELIABILITY_OPTS} />
+            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, reliability: withKey<ReliabilityStatus>(d.reliability, c.id, v) }))} options={RELIABILITY_OPTS} />
           ))}
         </div>
       </div>
@@ -192,7 +228,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'} onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))} options={HANDOFF_OPTS} />
+            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, handoff: withKey<HandoffStatus>(d.handoff, c.id, v) }))} options={HANDOFF_OPTS} />
           ))}
         </div>
       </div>
@@ -202,7 +238,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))} options={BASELINE_OPTS} />
+            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, baseline: withKey<BaselineStatus>(d.baseline, c.id, v) }))} options={BASELINE_OPTS} />
           ))}
         </div>
       </div>
@@ -213,12 +249,12 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <span className="text-xs text-gray-500">{t('A hint, not a decision - the recorded level below is what counts.')}</span>
       </div>
 
-      <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
+      {canPickLevel && <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700 max-w-xs">
         {t('Recorded level')}
         <select value={draft.level} onChange={e => setDraft(d => ({ ...d, level: e.target.value as SdpfLevel }))} className={`${input} !py-2 !text-sm`}>
           {(['', 'below_baseline', 'junior', 'mid1', 'mid2', 'senior'] as SdpfLevel[]).map(l => <option key={l} value={l}>{t(SDPF_LEVEL_LABEL[l])}</option>)}
         </select>
-      </label>
+      </label>}
 
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes, evidence and development plan')}
@@ -272,7 +308,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))} options={RELIABILITY_OPTS} />
+            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, reliability: withKey<ReliabilityStatus>(d.reliability, c.id, v) }))} options={RELIABILITY_OPTS} />
           ))}
         </div>
       </div>
@@ -281,7 +317,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'} onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))} options={HANDOFF_OPTS} />
+            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, handoff: withKey<HandoffStatus>(d.handoff, c.id, v) }))} options={HANDOFF_OPTS} />
           ))}
         </div>
       </div>
@@ -290,9 +326,13 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))} options={BASELINE_OPTS} />
+            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? ''} onChange={v => setDraft(d => ({ ...d, baseline: withKey<BaselineStatus>(d.baseline, c.id, v) }))} options={BASELINE_OPTS} />
           ))}
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 bg-sky/40 rounded-2xl p-3">
+        <span className="text-xs font-bold text-gray-600">{t('Level of this sample:')}</span>
+        <SampleLevel sample={draft} />
       </div>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes and evidence')}
@@ -312,9 +352,10 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
 };
 
 // Inside an opened member: their rated samples (name + link) and a form to add one.
-const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: OpsSampleEvaluation[]; loaded: boolean; error: string | null } }> = ({ uid, email, samples }) => {
+const MemberSamples: React.FC<{ uid: string; email: string; canEdit: boolean; samples: { items: OpsSampleEvaluation[]; loaded: boolean; error: string | null } }> = ({ uid, email, canEdit, samples }) => {
   const t = useT();
   const [openId, setOpenId] = useState(''); // sample id, or 'new'
+  const [editId, setEditId] = useState(''); // sample being edited (admins only)
   const mine = samples.items.filter(s => s.email === email);
   const stats = sampleStats(mine);
   return (
@@ -351,12 +392,15 @@ const MemberSamples: React.FC<{ uid: string; email: string; samples: { items: Op
         {mine.map(s => (
           <li key={s.id} className="py-2">
             <div className="flex items-center gap-3">
-              <button type="button" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? '' : s.id)} className="flex-1 flex items-center gap-2 text-left font-bold text-gray-800">
+              <button type="button" aria-expanded={openId === s.id} onClick={() => { setOpenId(openId === s.id ? '' : s.id); setEditId(''); }} className="flex-1 flex items-center gap-2 text-left font-bold text-gray-800">
                 <span aria-hidden="true" className={`transition-transform ${openId === s.id ? 'rotate-90' : ''}`}>›</span>{s.sample}
               </button>
+              <SampleLevel sample={s} />
               <a href={s.link} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-brand hover:underline">{t('Open sample')}</a>
             </div>
-            {openId === s.id && <SampleEditor uid={uid} email={email} sample={s} onDone={() => setOpenId('')} />}
+            {openId === s.id && (canEdit && editId === s.id
+              ? <SampleEditor uid={uid} email={email} sample={s} onDone={() => setEditId('')} />
+              : <SampleView sample={s} canEdit={canEdit} onEdit={() => setEditId(s.id)} />)}
           </li>
         ))}
       </ul>
@@ -409,10 +453,8 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
                   </button>
                   {open && (ev && editing !== m.email
                     ? <EvaluationView ev={ev} sampleLevel={autoOf(m.email)} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
-                    : canEdit
-                      ? <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />
-                      : <p className="text-sm text-gray-600 mt-2">{t('No overall evaluation yet.')}</p>)}
-                  {open && <MemberSamples uid={uid} email={m.email} samples={samples} />}
+                    : <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} canPickLevel={canEdit} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />)}
+                  {open && <MemberSamples uid={uid} email={m.email} canEdit={canEdit} samples={samples} />}
                 </li>
               );
             })}

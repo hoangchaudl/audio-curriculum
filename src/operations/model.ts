@@ -86,7 +86,7 @@ export type BaselineId = typeof TECHNICAL_BASELINE[number]['id'];
 
 export type SdpfLevel = '' | 'below_baseline' | 'junior' | 'mid1' | 'mid2' | 'senior';
 export const SDPF_LEVEL_LABEL: Record<SdpfLevel, string> = {
-  '': 'Not yet recorded', below_baseline: 'Below pilot baseline', junior: 'Junior', mid1: 'Mid I', mid2: 'Mid II', senior: 'Senior',
+  '': 'Not yet recorded', below_baseline: 'Below Junior', junior: 'Junior', mid1: 'Mid I', mid2: 'Mid II', senior: 'Senior',
 };
 
 export interface OpsEvaluation {
@@ -123,7 +123,7 @@ export interface OpsSampleEvaluation {
 }
 
 // Per-designer roll-up of their rated samples: how often each tier was given
-// per criterion (not_observed left out) and handoff passes out of those judged.
+// per criterion (not_observed left out) and handoff passes out of those rated.
 export const sampleStats = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'handoff'>[]) => ({
   mastery: MASTERY_CRITERIA.map(c => ({
     id: c.id, label: c.label,
@@ -131,7 +131,7 @@ export const sampleStats = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'hand
       .map(tier => ({ tier, n: samples.filter(s => s.mastery[c.id] === tier).length })).filter(x => x.n > 0),
   })),
   handoff: HANDOFF_STANDARDS.map(h => {
-    const judged = samples.filter(s => s.handoff[h.id] === 'pass' || s.handoff[h.id] === 'fail');
+    const judged = samples.filter(s => s.handoff[h.id] !== undefined);
     return { id: h.id, label: h.label, pass: judged.filter(s => s.handoff[h.id] === 'pass').length, total: judged.length };
   }),
 });
