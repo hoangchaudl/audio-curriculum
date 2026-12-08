@@ -629,8 +629,11 @@ service cloud.firestore {
 
     // Per-sample SDPF ratings (one doc per member + sample), leadership/admin/evaluators.
     match /operationsSampleEvaluations/{id} {
-      allow read, delete: if isOpsEvaluator();
-      allow create, update: if isOpsEvaluator() && opsSampleEvaluationValid();
+      // Evaluators add samples; only admins change or remove one afterwards.
+      allow read: if isOpsEvaluator();
+      allow create: if isOpsEvaluator() && opsSampleEvaluationValid();
+      allow update: if isOpsAdmin() && opsSampleEvaluationValid();
+      allow delete: if isOpsAdmin();
     }
     function opsSampleEvaluationValid() {
       let d = request.resource.data;

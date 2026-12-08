@@ -123,7 +123,7 @@ export interface OpsSampleEvaluation {
 }
 
 // Per-designer roll-up of their rated samples: how often each tier was given
-// per criterion (not_observed left out) and handoff passes out of those judged.
+// per criterion (not_observed left out) and handoff passes out of those rated.
 export const sampleStats = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'handoff'>[]) => ({
   mastery: MASTERY_CRITERIA.map(c => ({
     id: c.id, label: c.label,
@@ -131,7 +131,7 @@ export const sampleStats = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'hand
       .map(tier => ({ tier, n: samples.filter(s => s.mastery[c.id] === tier).length })).filter(x => x.n > 0),
   })),
   handoff: HANDOFF_STANDARDS.map(h => {
-    const judged = samples.filter(s => s.handoff[h.id] === 'pass' || s.handoff[h.id] === 'fail');
+    const judged = samples.filter(s => s.handoff[h.id] !== undefined);
     return { id: h.id, label: h.label, pass: judged.filter(s => s.handoff[h.id] === 'pass').length, total: judged.length };
   }),
 });

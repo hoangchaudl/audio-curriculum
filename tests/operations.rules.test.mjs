@@ -313,13 +313,18 @@ describe('operations: per-sample evaluations', () => {
     notes: '', updatedBy: uid, updatedAt: serverTimestamp(), ...extra,
   });
   const asEmail = (uid, email) => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
-  it('leadership and admins create, read and delete samples', async () => {
+  it('leadership and admins create and read samples; only admins update or delete', async () => {
     for (const uid of ['opsLeader', 'opsAdmin']) {
       const ref = doc(collection(as(uid), 'operationsSampleEvaluations'));
       await assertSucceeds(setDoc(ref, sample(uid)));
       await assertSucceeds(getDoc(ref));
-      await assertSucceeds(deleteDoc(ref));
     }
+    const mine = doc(collection(as('opsLeader'), 'operationsSampleEvaluations'));
+    await assertSucceeds(setDoc(mine, sample('opsLeader')));
+    await assertFails(setDoc(doc(as('opsLeader'), mine.path), sample('opsLeader', { notes: 'x' })));
+    await assertFails(deleteDoc(doc(as('opsLeader'), mine.path)));
+    await assertSucceeds(setDoc(doc(as('opsAdmin'), mine.path), sample('opsAdmin', { notes: 'x' })));
+    await assertSucceeds(deleteDoc(doc(as('opsAdmin'), mine.path)));
   });
   it('Curriculum admins (no Hub membership doc) can evaluate too', async () => {
     await assertSucceeds(setDoc(doc(collection(as('admin'), 'operationsSampleEvaluations')), sample('admin')));
@@ -334,7 +339,10 @@ describe('operations: per-sample evaluations', () => {
   it('named evaluators with Hub access read evaluations and write samples, not overall evaluations; without access nothing', async () => {
     await seed(db => setDoc(doc(db, 'operationsMembers/tuxedo@story.co'), { email: 'tuxedo@story.co', name: 'T', role: 'member', active: true, updatedAt: new Date(), updatedBy: 'admin' }));
     const t = asEmail('tux', 'tuxedo@story.co');
-    await assertSucceeds(setDoc(doc(collection(t, 'operationsSampleEvaluations')), sample('tux')));
+    const made = doc(collection(t, 'operationsSampleEvaluations'));
+    await assertSucceeds(setDoc(made, sample('tux')));
+    await assertFails(setDoc(made, sample('tux', { notes: 'edit' }))); // no edits after saving
+    await assertFails(deleteDoc(made));
     await assertSucceeds(getDocs(collection(t, 'operationsMembers')));
     await assertFails(setDoc(doc(t, `operationsEvaluations/${emailOf('opsDesigner')}`), {
       email: emailOf('opsDesigner'), mastery: {}, reliability: {}, handoff: {}, baseline: {}, capstoneCorroborated: false,
