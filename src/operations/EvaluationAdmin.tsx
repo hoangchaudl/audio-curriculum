@@ -12,19 +12,6 @@ import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, MASTERY_GUI
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
-const Select: React.FC<{ label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[]; hint?: string }> = ({ label, value, onChange, options, hint }) => {
-  const t = useT();
-  return (
-  <label className="flex flex-col gap-1 text-sm font-bold text-gray-800">
-    {label}
-    {hint && <span className="text-xs font-normal text-gray-600">{t(hint)}</span>}
-    <select value={value} onChange={e => onChange(e.target.value)} className={`${input} !py-2 !text-sm`}>
-      {options.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
-    </select>
-  </label>
-  );
-};
-
 // Mastery criterion with the doc's full wording: every tier's meaning is
 // visible up front as a radio list, so evaluators compare before choosing.
 const TIER_BADGE: Record<string, string> = {
@@ -59,6 +46,35 @@ const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTi
     </div>
   );
 };
+
+const TONE = { bad: 'bg-red-100 text-red-700', mid: 'bg-yellow-100 text-yellow-800', good: 'bg-green-100 text-green-700' };
+// Card with the three plain levels visible as radios (Not passed / Sometimes / Passed).
+const LevelField: React.FC<{ badge?: string; title: string; hint: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string; tone: keyof typeof TONE }[] }> = ({ badge, title, hint, value, onChange, options }) => {
+  const t = useT();
+  const name = useId();
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
+      <div className="flex items-center gap-2">
+        {badge && <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{badge}</span>}
+        <h4 className="font-display font-bold text-lg text-gray-800">{title}</h4>
+      </div>
+      <p className="text-sm text-gray-700 mt-1.5">{t(hint)}</p>
+      <div role="radiogroup" aria-label={title} className="mt-3 flex flex-wrap gap-1.5">
+        {options.map(o => (
+          <label key={o.value} className={`flex items-center gap-2 rounded-xl px-3 py-2 cursor-pointer border text-sm ${value === o.value ? 'border-brand bg-brand/10 ring-1 ring-brand' : 'border-gray-200 hover:bg-gray-50'}`}>
+            <input type="radio" name={name} checked={value === o.value} onChange={() => onChange(o.value)} />
+            <span className={`text-xs font-bold rounded-md px-2 py-0.5 ${TONE[o.tone]}`}>{t(o.label)}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+};
+const opts = <T extends string>(order: readonly T[], labels: Record<T, string>) =>
+  order.map((v, i) => ({ value: v, label: labels[v], tone: (['bad', 'mid', 'good'] as const)[i] }));
+const RELIABILITY_OPTS = opts(['concern', 'not_yet', 'pass'] as ReliabilityStatus[], RELIABILITY_LABEL);
+const HANDOFF_OPTS = opts(['fail', 'pending', 'pass'] as HandoffStatus[], HANDOFF_LABEL);
+const BASELINE_OPTS = opts(['not_yet', 'supported', 'independent'] as BaselineStatus[], BASELINE_LABEL);
 
 const TierGuide: React.FC = () => {
   const t = useT();
@@ -116,11 +132,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       <div>
         <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
-              onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
-              options={(['concern', 'not_yet', 'pass'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
+            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))} options={RELIABILITY_OPTS} />
           ))}
         </div>
       </div>
@@ -128,11 +142,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       <div>
         <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
-              onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
-              options={(['fail', 'pending', 'pass'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
+            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'} onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))} options={HANDOFF_OPTS} />
           ))}
         </div>
       </div>
@@ -140,11 +152,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       <div>
         <h3 className={sectionTitle}>{t('Technical baseline')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
-              onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
-              options={(['not_yet', 'supported', 'independent'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
+            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))} options={BASELINE_OPTS} />
           ))}
         </div>
       </div>
@@ -211,33 +221,27 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
       <div>
         <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
-            <Select key={c.id} label={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'}
-              onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))}
-              options={(['concern', 'not_yet', 'pass'] as ReliabilityStatus[]).map(s => ({ value: s, label: RELIABILITY_LABEL[s] }))} />
+            <LevelField key={c.id} title={t(c.label)} hint={RELIABILITY_GUIDE[c.id]} value={draft.reliability[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, reliability: { ...d.reliability, [c.id]: v as ReliabilityStatus } }))} options={RELIABILITY_OPTS} />
           ))}
         </div>
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Handoff standards')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(HANDOFF_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {HANDOFF_STANDARDS.map(c => (
-            <Select key={c.id} label={`${c.id} - ${t(c.label)}`} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'}
-              onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))}
-              options={(['fail', 'pending', 'pass'] as HandoffStatus[]).map(s => ({ value: s, label: HANDOFF_LABEL[s] }))} />
+            <LevelField key={c.id} badge={c.id} title={t(c.label)} hint={HANDOFF_GUIDE[c.id]} value={draft.handoff[c.id] ?? 'pending'} onChange={v => setDraft(d => ({ ...d, handoff: { ...d.handoff, [c.id]: v as HandoffStatus } }))} options={HANDOFF_OPTS} />
           ))}
         </div>
       </div>
       <div>
         <h3 className={sectionTitle}>{t('Technical baseline')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(BASELINE_NOTE)}</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-1 gap-3 mt-2">
           {TECHNICAL_BASELINE.map(c => (
-            <Select key={c.id} label={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'}
-              onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))}
-              options={(['not_yet', 'supported', 'independent'] as BaselineStatus[]).map(s => ({ value: s, label: BASELINE_LABEL[s] }))} />
+            <LevelField key={c.id} title={t(c.label)} hint={BASELINE_GUIDE[c.id]} value={draft.baseline[c.id] ?? 'not_yet'} onChange={v => setDraft(d => ({ ...d, baseline: { ...d.baseline, [c.id]: v as BaselineStatus } }))} options={BASELINE_OPTS} />
           ))}
         </div>
       </div>
