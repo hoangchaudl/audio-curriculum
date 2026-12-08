@@ -99,6 +99,13 @@ const LevelBadge: React.FC<{ level?: SdpfLevel; auto: SdpfLevel }> = ({ level, a
   const shown = level || auto;
   return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{t(SDPF_LEVEL_LABEL[shown])}{!level && auto && <span className="font-normal"> · {t('suggested')}</span>}</span>;
 };
+// One sample's own level, from its own ratings (blank until all 8 criteria are observed).
+const sampleLevel = (s: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'>) => suggestedLevel(s.mastery, s.reliability ?? {}, false);
+const SampleLevel: React.FC<{ sample: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'> }> = ({ sample }) => {
+  const t = useT();
+  const l = sampleLevel(sample);
+  return <span className="text-xs font-bold rounded-full px-2.5 py-1 bg-sky text-navy whitespace-nowrap">{l ? t(SDPF_LEVEL_LABEL[l]) : t('Needs all 8 criteria')}</span>;
+};
 const Chip: React.FC<{ className: string; children: React.ReactNode }> = ({ className, children }) => (
   <span className={`text-xs font-bold rounded-md px-2 py-0.5 whitespace-nowrap ${className}`}>{children}</span>
 );
@@ -109,8 +116,8 @@ const RatingsView: React.FC<{ r: Pick<OpsEvaluation, 'mastery' | 'reliability' |
   const row = (key: string, label: string, chip: React.ReactNode) => (
     <li key={key} className="flex items-center justify-between gap-2 text-sm"><span className="text-gray-700">{label}</span>{chip}</li>
   );
-  const level = (opts: ReturnType<typeof opts<string>>, v: string | undefined) => {
-    const o = opts.find(x => x.value === v);
+  const level = (list: readonly { value: string; label: string; tone: keyof typeof TONE }[], v: string | undefined) => {
+    const o = list.find(x => x.value === v);
     return o ? <Chip className={TONE[o.tone]}>{t(o.label)}</Chip> : <span className="text-xs italic text-gray-400">{t('Not rated')}</span>;
   };
   const groups: [string, React.ReactNode[]][] = [
@@ -323,6 +330,10 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
           ))}
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-3 bg-sky/40 rounded-2xl p-3">
+        <span className="text-xs font-bold text-gray-600">{t('Level of this sample:')}</span>
+        <SampleLevel sample={draft} />
+      </div>
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes and evidence')}
         <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
@@ -384,6 +395,7 @@ const MemberSamples: React.FC<{ uid: string; email: string; canEdit: boolean; sa
               <button type="button" aria-expanded={openId === s.id} onClick={() => { setOpenId(openId === s.id ? '' : s.id); setEditId(''); }} className="flex-1 flex items-center gap-2 text-left font-bold text-gray-800">
                 <span aria-hidden="true" className={`transition-transform ${openId === s.id ? 'rotate-90' : ''}`}>›</span>{s.sample}
               </button>
+              <SampleLevel sample={s} />
               <a href={s.link} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-brand hover:underline">{t('Open sample')}</a>
             </div>
             {openId === s.id && (canEdit && editId === s.id

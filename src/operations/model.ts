@@ -86,7 +86,7 @@ export type BaselineId = typeof TECHNICAL_BASELINE[number]['id'];
 
 export type SdpfLevel = '' | 'below_baseline' | 'junior' | 'mid1' | 'mid2' | 'senior';
 export const SDPF_LEVEL_LABEL: Record<SdpfLevel, string> = {
-  '': 'Not yet recorded', below_baseline: 'Below pilot baseline', junior: 'Junior', mid1: 'Mid I', mid2: 'Mid II', senior: 'Senior',
+  '': 'Not yet recorded', below_baseline: 'Below Junior', junior: 'Junior', mid1: 'Mid I', mid2: 'Mid II', senior: 'Senior',
 };
 
 export interface OpsEvaluation {

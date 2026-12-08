@@ -108,7 +108,7 @@ describe('suggestedLevel (SDPF section 6)', () => {
   it("the doc's own example (8≥B, 4≥A, no Capstone) meets Mid II", () => {
     expect(suggestedLevel(mastery(['A', 'A', 'A', 'B', 'B', 'B', 'A', 'B']), {}, false)).toBe('mid2');
   });
-  it('any criterion at D is below pilot baseline, even with everything else high', () => {
+  it('any criterion at D is below Junior, even with everything else high', () => {
     expect(suggestedLevel(mastery(['D', 'S', 'S', 'S', 'S', 'S', 'S', 'S']), {}, false)).toBe('below_baseline');
   });
   it('a criterion never observed falls back to no suggestion yet, not a tier', () => {
