@@ -635,7 +635,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['email', 'sample', 'link', 'mastery', 'handoff', 'notes', 'updatedBy', 'updatedAt']) &&
              d.email is string && d.email == d.email.lower() && d.email.size() <= 254 &&
              d.sample is string && d.sample.size() > 0 && d.sample.size() <= 200 &&
-             d.link is string && d.link.matches('^https?://.{1,2000}$') &&
+             d.link is string && d.link.size() <= 2000 && d.link.matches('^https?://.+') &&
              d.get('mastery', {}) is map &&
              d.mastery.keys().hasOnly(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2']) &&
              d.mastery.values().hasOnly(['not_observed', 'D', 'C', 'B', 'A', 'S']) &&
