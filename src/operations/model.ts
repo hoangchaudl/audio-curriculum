@@ -119,6 +119,20 @@ export interface OpsSampleEvaluation {
   updatedBy?: string;
 }
 
+// Per-designer roll-up of their rated samples: how often each tier was given
+// per criterion (not_observed left out) and handoff passes out of those judged.
+export const sampleStats = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'handoff'>[]) => ({
+  mastery: MASTERY_CRITERIA.map(c => ({
+    id: c.id, label: c.label,
+    counts: TIERS.filter(t => t !== 'not_observed')
+      .map(tier => ({ tier, n: samples.filter(s => s.mastery[c.id] === tier).length })).filter(x => x.n > 0),
+  })),
+  handoff: HANDOFF_STANDARDS.map(h => {
+    const judged = samples.filter(s => s.handoff[h.id] === 'pass' || s.handoff[h.id] === 'fail');
+    return { id: h.id, label: h.label, pass: judged.filter(s => s.handoff[h.id] === 'pass').length, total: judged.length };
+  }),
+});
+
 const TIER_RANK: Record<EvalTier, number> = { not_observed: -1, D: 0, C: 1, B: 2, A: 3, S: 4 };
 export const hasCapstone = (mastery: Partial<Record<MasteryId, EvalTier>>) => MASTERY_CRITERIA.some(c => mastery[c.id] === 'S');
 export const reliabilityGatesMet = (reliability: Partial<Record<ReliabilityId, ReliabilityStatus>>) =>
