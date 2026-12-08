@@ -1,5 +1,8 @@
 // Interface text only. Team-authored documents and naming tokens stay as entered.
+import { SDPF_VI } from './sdpfGuide';
+
 export const vi: Record<string, string> = {
+  ...SDPF_VI,
   'Schedule Link': 'Liên kết lịch', 'Workshop': 'Workshop', 'Title Assignment': 'Phân công tựa phim', 'Resource': 'Tài nguyên',
   'Could not check your Audio Hub access. Check your connection and refresh.': 'Không thể kiểm tra quyền Audio Hub. Hãy kiểm tra kết nối và tải lại trang.',
   '{count} draft is waiting for review': '{count} bản nháp đang chờ duyệt',
@@ -60,13 +63,17 @@ export const vi: Record<string, string> = {
   'Sound selection and adaptation': 'Chọn và chỉnh sửa âm thanh', 'Layering and designed effects': 'Layer và hiệu ứng thiết kế',
   'Sync and motion support': 'Đồng bộ và hỗ trợ chuyển động', 'Ambience, space and world continuity': 'Ambience, không gian và tính liên tục của thế giới',
   'Music selection': 'Chọn nhạc', 'Music editing and continuity': 'Edit nhạc và tính liên tục',
-  'Not yet demonstrated': 'Chưa thể hiện', 'Pass': 'Đạt', 'Concern': 'Đáng lo', 'Pending': 'Chờ', 'Fail': 'Không đạt',
-  'Demonstrated with support': 'Làm được khi có hỗ trợ', 'Demonstrated independently': 'Làm được độc lập', 'Not applicable': 'Không áp dụng',
+  'Not passed': 'Chưa đạt', 'Sometimes': 'Đôi khi', 'Passed': 'Đạt',
+  'Not good yet': 'Chưa tốt', 'Sometimes makes mistakes': 'Đôi khi hay gặp lỗi', 'Good': 'Tốt', 'Not applicable': 'Không áp dụng',
   'Consistency': 'Tính nhất quán', 'Problem-solving': 'Giải quyết vấn đề', 'Discipline': 'Kỷ luật', 'Collaboration': 'Phối hợp', 'Influence (Senior only)': 'Ảnh hưởng (chỉ Senior)',
   'Dialogue level': 'Mức thoại', 'Clean edits': 'Edit sạch', 'Session organization': 'Tổ chức session', 'Complete delivery': 'Bàn giao đầy đủ',
   'Pro Tools operation': 'Thao tác Pro Tools', 'Dialogue preparation': 'Chuẩn bị thoại', 'SFX and asset handling': 'Xử lý SFX và tài nguyên',
   'Music editing': 'Edit nhạc', 'Creative processing': 'Xử lý sáng tạo', 'Picture and version control': 'Quản lý hình và phiên bản', 'Delivery and recovery': 'Bàn giao và khôi phục',
   'Summary across {count} samples': 'Tổng hợp {count} sample', '{count} samples': '{count} sample',
+  'Overall evaluation': 'Đánh giá tổng thể', 'Mastery': 'Mức thành thạo', 'No overall evaluation yet.': 'Chưa có đánh giá tổng thể.',
+  'Each badge is a tier that was given; ×N means N samples got that tier.': 'Mỗi nhãn là một mức đã được chấm; ×N nghĩa là có N sample được chấm mức đó.',
+  'suggested': 'gợi ý', 'Suggested level from samples:': 'Mức gợi ý từ các sample:',
+  'Not rated': 'Chưa chấm', '{pass}/{total} passed': '{pass}/{total} đạt',
   'Sample name': 'Tên sample', 'Sample link': 'Link sample', 'Samples': 'Các sample', 'Open sample': 'Mở sample',
   'e.g. EP 24 Uno': 'vd: EP 24 Uno', 'Add sample': 'Thêm sample', 'No samples rated yet.': 'Chưa đánh giá sample nào.',
   'Save sample evaluation': 'Lưu đánh giá sample', 'Delete this sample evaluation?': 'Xóa đánh giá sample này?',
