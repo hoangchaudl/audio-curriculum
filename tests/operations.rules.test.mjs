@@ -379,7 +379,7 @@ describe('operations: per-sample evaluations', () => {
 });
 
 describe('operations: producer feedback', () => {
-  const entry = (extra = {}) => ({ comment: 'Great impact', evidence: 'Ep 3 @ 12:34', notObserved: false, ...extra });
+  const entry = (extra = {}) => ({ tier: 'B', comment: 'Great impact', evidence: 'Ep 3 @ 12:34', ...extra });
   const feedback = (producer, member_, extra = {}) => ({
     producerEmail: emailOf(producer), memberEmail: emailOf(member_),
     criteria: { A1: entry() }, light: { B1: 'Looks fine' },
@@ -412,7 +412,8 @@ describe('operations: producer feedback', () => {
     await assertFails(setDoc(doc(as('producer'), path('leadTitle', 'opsDesigner')), feedback('producer', 'opsDesigner', { producerEmail: emailOf('leadTitle') })));
     await assertFails(setDoc(doc(as('producer'), 'operationsProducerFeedback/not-the-right-id'), feedback('producer', 'opsDesigner')));
     await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '' }) } })));
-    await assertSucceeds(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '', notObserved: true, comment: '' }) } })));
-    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { B3: entry() } }))); // B3 is light-only, not a full criterion
+    await assertSucceeds(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '', tier: 'not_observed', comment: '' }) } })));
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { B3: entry() } }))); // B3 isn't a producer criterion at all
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { light: { B1: 'ok', B3: 'nope' } })));
   });
 });

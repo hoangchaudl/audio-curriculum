@@ -186,11 +186,11 @@ describe('effectiveMastery (skill matrix cells)', () => {
 });
 
 describe('producerEntryValid (producer feedback)', () => {
-  it('requires evidence for a comment unless marked Not observed', () => {
-    expect(producerEntryValid({ comment: 'Great impact', evidence: '', notObserved: false })).toBe(false);
-    expect(producerEntryValid({ comment: 'Great impact', evidence: 'Ep 3 @ 12:34', notObserved: false })).toBe(true);
-    expect(producerEntryValid({ comment: 'Great impact', evidence: '', notObserved: true })).toBe(true);
-    expect(producerEntryValid({ comment: '', evidence: '', notObserved: false })).toBe(true);
+  it('requires evidence for a comment unless the tier is Not observed', () => {
+    expect(producerEntryValid({ tier: 'B', comment: 'Great impact', evidence: '' })).toBe(false);
+    expect(producerEntryValid({ tier: 'B', comment: 'Great impact', evidence: 'Ep 3 @ 12:34' })).toBe(true);
+    expect(producerEntryValid({ tier: 'not_observed', comment: 'Great impact', evidence: '' })).toBe(true);
+    expect(producerEntryValid({ tier: 'B', comment: '', evidence: '' })).toBe(true);
   });
 });
 

@@ -16,7 +16,7 @@ const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
 // Mastery criterion with the doc's full wording: every tier's meaning is
 // visible up front as a radio list, so evaluators compare before choosing.
-const TIER_BADGE: Record<string, string> = {
+export const TIER_BADGE: Record<string, string> = {
   D: 'bg-red-100 text-red-700', C: 'bg-orange-100 text-orange-700', B: 'bg-yellow-100 text-yellow-800',
   A: 'bg-green-100 text-green-700', S: 'bg-purple-100 text-purple-700', not_observed: 'bg-gray-100 text-gray-600',
 };
