@@ -3,8 +3,8 @@ import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
-  MASTERY_CRITERIA, OpsEvaluation, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
+  MASTERY_CRITERIA, OpsEvaluation, OpsMember, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, effectiveMastery, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
@@ -411,6 +411,59 @@ const MemberSamples: React.FC<{ uid: string; email: string; canEdit: boolean; sa
   );
 };
 
+// Overview grid: every active member's mastery tier per criterion, grouped
+// the same way as the editor (Narrative / Sound Design / Music), plus their
+// overall level - the "skill matrix" view of the same data as the list below.
+const SkillMatrix: React.FC<{
+  members: OpsMember[];
+  evalOf: (email: string) => OpsEvaluation | undefined;
+  samplesOf: (email: string) => OpsSampleEvaluation[];
+}> = ({ members, evalOf, samplesOf }) => {
+  const t = useT();
+  return (
+    <div className={`${card} overflow-x-auto`}>
+      <h2 className={sectionTitle}>{t('Skill matrix')}</h2>
+      <table className="w-full text-sm mt-2 border-collapse">
+        <thead>
+          <tr className="text-[10px] uppercase tracking-wide text-gray-400">
+            <th />
+            {MASTERY_GROUPS.map(g => (
+              <th key={g} colSpan={MASTERY_CRITERIA.filter(c => c.group === g).length} className="text-center font-bold pb-0.5">{t(g)}</th>
+            ))}
+            <th />
+          </tr>
+          <tr className="text-left text-xs text-gray-500">
+            <th className="py-1 pr-3">{t('Member')}</th>
+            {MASTERY_CRITERIA.map(c => <th key={c.id} className="py-1 px-1 text-center" title={t(c.label)}>{c.id}</th>)}
+            <th className="py-1 pl-3">{t('Level')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map(m => {
+            const samples = samplesOf(m.email);
+            const ev = evalOf(m.email);
+            const mastery = effectiveMastery(ev, samples);
+            const level = ev?.level || levelFromSamples(samples);
+            return (
+              <tr key={m.email} className="border-t border-gray-100">
+                <td className="py-1.5 pr-3 font-bold text-gray-800 whitespace-nowrap">{m.name || m.email}</td>
+                {MASTERY_CRITERIA.map(c => (
+                  <td key={c.id} className="py-1.5 px-1 text-center">
+                    <span title={t(TIER_LABEL[mastery[c.id]])} className={`inline-block text-xs font-bold rounded-md px-1.5 py-0.5 ${TIER_BADGE[mastery[c.id]]}`}>
+                      {mastery[c.id] === 'not_observed' ? '–' : mastery[c.id]}
+                    </span>
+                  </td>
+                ))}
+                <td className="py-1.5 pl-3 whitespace-nowrap"><Chip className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[level])}</Chip></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
 // Leadership/admin only (see firestore.rules operationsEvaluations and the
 // route guard in OperationsApp.tsx). Rates each active Audio Hub member
 // against the Sound Designer Proficiency Framework doc.
@@ -441,6 +494,9 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
           <span className="font-bold text-gray-800">{t('Levels across {count} active members:', { count: active.length })}</span>
           {distribution.map(d => <Chip key={d.level || 'none'} className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[d.level])} × {d.n}</Chip>)}
         </div>
+      )}
+      {members.loaded && evaluations.loaded && samples.loaded && active.length > 0 && (
+        <SkillMatrix members={active} evalOf={evalOf} samplesOf={email => samples.items.filter(s => s.email === email)} />
       )}
       <section className={card}>
         {!members.loaded || !evaluations.loaded ? <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEvaluate, levelFromSamples, sampleStats,
+  canEvaluate, effectiveMastery, levelFromSamples, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
@@ -167,5 +167,20 @@ describe('levelFromSamples', () => {
     expect(levelFromSamples([one])).toBe('mid2');
     expect(levelFromSamples([one, one])).toBe('senior');
     expect(levelFromSamples([one, { mastery: base, reliability: {} } as never])).toBe('mid2');
+  });
+});
+
+describe('effectiveMastery (skill matrix cells)', () => {
+  it('prefers the recorded evaluation per criterion, falling back to the sample peak, else not_observed', () => {
+    const ev = { mastery: { A1: 'B' } } as never;
+    const samples = [{ mastery: { A1: 'S', A2: 'C' } } as never];
+    const m = effectiveMastery(ev, samples);
+    expect(m.A1).toBe('B'); // recorded wins over the sample peak
+    expect(m.A2).toBe('C'); // no recorded rating -> falls back to samples
+    expect(m.B1).toBe('not_observed'); // neither recorded nor sampled
+  });
+  it('falls back to samples entirely when there is no recorded evaluation', () => {
+    const samples = [{ mastery: { A1: 'D' } } as never, { mastery: { A1: 'A' } } as never];
+    expect(effectiveMastery(undefined, samples).A1).toBe('A');
   });
 });

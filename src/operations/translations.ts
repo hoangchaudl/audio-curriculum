@@ -44,6 +44,7 @@ export const vi: Record<string, string> = {
   'Only leadership, admins and evaluators see evaluations.': 'Chỉ leadership, admin và người đánh giá được xem đánh giá.',
   'No active members yet.': 'Chưa có thành viên nào đang hoạt động.',
   'Levels across {count} active members:': 'Mức của {count} thành viên đang hoạt động:',
+  'Skill matrix': 'Ma trận kỹ năng', 'Member': 'Thành viên', 'Level': 'Mức',
   'What does each tier mean?': 'Mỗi mức nghĩa là gì?', 'Hide tier guide': 'Ẩn bảng giải thích mức',
   'An S tier is corroborated by a second sample (Capstone)': 'Mức S cần một mẫu thứ hai xác nhận (Capstone)',
   'Reliability (gates Senior only)': 'Độ tin cậy (chỉ chặn lên Senior)', 'Handoff standards': 'Chuẩn bàn giao', 'Technical baseline': 'Nền tảng kỹ thuật',
