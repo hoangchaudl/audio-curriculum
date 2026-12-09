@@ -2,11 +2,30 @@ import { useT } from './language';
 import React, { useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
-  MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
+  MASTERY_CRITERIA, MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
   ProducerFeedbackEntry, emptyProducerEntry, producerEntryValid,
 } from './model';
 import { friendlyError, saveProducerFeedback, useOpsMembers, useOpsProducerFeedback } from './data';
 import { Banner, fmtDate } from './pages';
+import { MASTERY_GUIDE } from './sdpfGuide';
+
+const MASTERY_LABEL: Record<MasteryId, string> = Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, c.label])) as Record<MasteryId, string>;
+// Same label + full description an audio engineer sees for this criterion (sdpfGuide); only the
+// rating itself is replaced below by the producer's plain-language note, not a tier.
+const CriterionHeader: React.FC<{ id: MasteryId }> = ({ id }) => {
+  const t = useT();
+  const g = MASTERY_GUIDE[id];
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{id}</span>
+        <h4 className="font-display font-bold text-lg text-gray-800">{t(MASTERY_LABEL[id])}</h4>
+      </div>
+      <p className="text-sm text-gray-700 mt-1.5">{t(g.summary)}</p>
+      {g.note && <p className="text-xs text-gray-500 mt-0.5 italic">{t(g.note)}</p>}
+    </>
+  );
+};
 
 type Draft = { criteria: Partial<Record<MasteryId, ProducerFeedbackEntry>>; light: Partial<Record<MasteryId, string>> };
 const draftOf = (f: OpsProducerFeedback | undefined): Draft => ({ criteria: f?.criteria ?? {}, light: f?.light ?? {} });
@@ -47,11 +66,9 @@ const ProducerFeedbackEditor: React.FC<{
           <div className="grid grid-cols-1 gap-3">
             {PRODUCER_CRITERIA.map(id => (
               <div key={id} className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
-                <div className="flex items-center gap-2">
-                  <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{id}</span>
-                  <h4 className="font-display font-bold text-lg text-gray-800">{t(PRODUCER_QUESTION[id])}</h4>
-                </div>
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 mt-2.5">
+                <CriterionHeader id={id} />
+                <p className="text-sm font-bold text-gray-800 mt-3">{t(PRODUCER_QUESTION[id])}</p>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 mt-2">
                   <input type="checkbox" checked={entry(id).notObserved} onChange={e => setEntry(id, { notObserved: e.target.checked })} />
                   {t('Not observed')}
                 </label>
@@ -67,12 +84,10 @@ const ProducerFeedbackEditor: React.FC<{
             ))}
             {PRODUCER_LIGHT_CRITERIA.map(id => (
               <div key={id} className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
-                <div className="flex items-center gap-2">
-                  <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{id}</span>
-                  <h4 className="font-display font-bold text-lg text-gray-800">{t(PRODUCER_QUESTION[id])}</h4>
-                </div>
+                <CriterionHeader id={id} />
+                <p className="text-sm font-bold text-gray-800 mt-3">{t(PRODUCER_QUESTION[id])}</p>
                 <textarea aria-label={t('Note for {id}', { id })} value={draft.light[id] ?? ''} onChange={e => setLight(id, e.target.value)}
-                  rows={2} maxLength={1000} className={`${input} !h-auto mt-2.5`} />
+                  rows={2} maxLength={1000} className={`${input} !h-auto mt-2`} />
               </div>
             ))}
           </div>
