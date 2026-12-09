@@ -103,6 +103,7 @@ export const vi: Record<string, string> = {
   'Only Operations admins manage access.': 'Chỉ quản trị viên Operations mới được quản lý quyền truy cập.',
   'Title (optional)': 'Chức danh (tùy chọn)', 'No title': 'Chưa có chức danh',
   'Title for {email}': 'Chức danh của {email}', '{email} is now {title}.': '{email} giờ là {title}.',
+  'Name for {email}': 'Tên của {email}', 'Name updated for {email}.': 'Đã cập nhật tên cho {email}.',
   'Sound Designer': 'Sound Designer', 'Audio Engineer': 'Audio Engineer', 'Leadership': 'Leadership', 'Story Producer': 'Story Producer',
   'Filter by title:': 'Lọc theo chức danh:', 'No active members with this title.': 'Không có thành viên đang hoạt động với chức danh này.',
   'You can read Operations content but not edit it.': 'Bạn có thể đọc nội dung Operations nhưng không thể chỉnh sửa.',

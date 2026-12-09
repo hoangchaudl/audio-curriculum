@@ -44,8 +44,12 @@ export const AccessPage: React.FC<{ uid: string; selfEmail: string }> = ({ uid, 
     if (existing?.active && !window.confirm(t('{email} already has {role} access. Change it to {nextRole}?', { email, role: t(existing.role), nextRole: t(form.role) }))) return;
     if (await write('new', { ...form, title: form.title || undefined, email, active: true }, t('Access granted to {email}.', { email }))) setForm({ email: '', name: '', role: 'member', title: '' });
   };
-  const update = (m: OpsMember, changes: Partial<Pick<OpsMember, 'role' | 'title' | 'active'>>, done: string) =>
+  const update = (m: OpsMember, changes: Partial<Pick<OpsMember, 'name' | 'role' | 'title' | 'active'>>, done: string) =>
     write(m.email, { email: m.email, name: m.name ?? '', role: m.role, title: m.title, active: m.active, ...changes }, done);
+  const rename = (m: OpsMember) => {
+    const name = window.prompt(t('Name for {email}', { email: m.email }), m.name ?? '');
+    if (name !== null && name.trim() !== (m.name ?? '')) update(m, { name: name.trim() }, t('Name updated for {email}.', { email: m.email }));
+  };
 
   return (
     <div className="space-y-5">
@@ -81,7 +85,10 @@ export const AccessPage: React.FC<{ uid: string; selfEmail: string }> = ({ uid, 
               {members.items.map(m => (
                 <li key={m.email} className="py-3 flex flex-wrap items-center gap-3">
                   <div className="flex-1 min-w-[12rem]">
-                    <p className={`font-bold ${m.active ? 'text-gray-800' : 'text-gray-400 line-through'}`}>{m.name || m.email}{m.email === selfEmail && t(' (you)')}</p>
+                    <button type="button" disabled={!!busy} onClick={() => rename(m)}
+                      className={`font-bold text-left hover:underline disabled:no-underline ${m.active ? 'text-gray-800' : 'text-gray-400 line-through'}`}>
+                      {m.name || m.email}{m.email === selfEmail && t(' (you)')}
+                    </button>
                     <p className="text-xs text-gray-500">{m.name && `${m.email} · `}{m.active ? t('Active') : t('Revoked')}{m.updatedAt && ` · ${t('changed {date}', { date: fmtDate(m.updatedAt) })}`}</p>
                   </div>
                   <select aria-label={t('Role for {email}', { email: m.email })} value={m.role} disabled={!!busy || !m.active}
