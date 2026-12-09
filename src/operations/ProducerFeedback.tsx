@@ -44,30 +44,38 @@ const ProducerFeedbackEditor: React.FC<{
     <div className={`${card} space-y-4 mt-2`}>
       {canWrite && (
         <>
-          {PRODUCER_CRITERIA.map(id => (
-            <div key={id} className="space-y-1.5 pb-4 border-b border-gray-100 last:border-0 last:pb-0">
-              <p className="text-sm font-bold text-gray-800">{id} &middot; {t(PRODUCER_QUESTION[id])}</p>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600">
-                <input type="checkbox" checked={entry(id).notObserved} onChange={e => setEntry(id, { notObserved: e.target.checked })} />
-                {t('Not observed')}
-              </label>
-              {!entry(id).notObserved && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                  <textarea aria-label={t('Comment for {id}', { id })} value={entry(id).comment} onChange={e => setEntry(id, { comment: e.target.value })}
-                    rows={2} maxLength={2000} placeholder={t('Plain-language note')} className={`${input} md:col-span-2 !h-auto`} />
-                  <input aria-label={t('Episode and timestamp for {id}', { id })} value={entry(id).evidence} onChange={e => setEntry(id, { evidence: e.target.value })}
-                    maxLength={200} placeholder={t('Episode and timestamp, e.g. Ep 3 @ 12:34')} className={input} />
+          <div className="grid grid-cols-1 gap-3">
+            {PRODUCER_CRITERIA.map(id => (
+              <div key={id} className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{id}</span>
+                  <h4 className="font-display font-bold text-lg text-gray-800">{t(PRODUCER_QUESTION[id])}</h4>
                 </div>
-              )}
-            </div>
-          ))}
-          {PRODUCER_LIGHT_CRITERIA.map(id => (
-            <label key={id} className="flex flex-col gap-1 text-sm font-bold text-gray-800">
-              {id} &middot; {t(PRODUCER_QUESTION[id])}
-              <textarea aria-label={t('Note for {id}', { id })} value={draft.light[id] ?? ''} onChange={e => setLight(id, e.target.value)}
-                rows={2} maxLength={1000} className={`${input} !h-auto font-normal`} />
-            </label>
-          ))}
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 mt-2.5">
+                  <input type="checkbox" checked={entry(id).notObserved} onChange={e => setEntry(id, { notObserved: e.target.checked })} />
+                  {t('Not observed')}
+                </label>
+                {!entry(id).notObserved && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
+                    <textarea aria-label={t('Comment for {id}', { id })} value={entry(id).comment} onChange={e => setEntry(id, { comment: e.target.value })}
+                      rows={2} maxLength={2000} placeholder={t('Plain-language note')} className={`${input} md:col-span-2 !h-auto`} />
+                    <input aria-label={t('Episode and timestamp for {id}', { id })} value={entry(id).evidence} onChange={e => setEntry(id, { evidence: e.target.value })}
+                      maxLength={200} placeholder={t('Episode and timestamp, e.g. Ep 3 @ 12:34')} className={input} />
+                  </div>
+                )}
+              </div>
+            ))}
+            {PRODUCER_LIGHT_CRITERIA.map(id => (
+              <div key={id} className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="bg-navy text-white text-sm font-bold rounded-lg px-2.5 py-0.5">{id}</span>
+                  <h4 className="font-display font-bold text-lg text-gray-800">{t(PRODUCER_QUESTION[id])}</h4>
+                </div>
+                <textarea aria-label={t('Note for {id}', { id })} value={draft.light[id] ?? ''} onChange={e => setLight(id, e.target.value)}
+                  rows={2} maxLength={1000} className={`${input} !h-auto mt-2.5`} />
+              </div>
+            ))}
+          </div>
           {error && <Banner tone="error">{t(error)}</Banner>}
           {notice && !error && <Banner>{t(notice)}</Banner>}
           <div className="flex items-center gap-3">
