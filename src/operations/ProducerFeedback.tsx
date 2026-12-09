@@ -1,17 +1,18 @@
 import { useT } from './language';
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
-  MASTERY_CRITERIA, MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
-  ProducerFeedbackEntry, emptyProducerEntry, producerEntryValid,
+  EvalTier, MASTERY_CRITERIA, MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
+  ProducerFeedbackEntry, TIER_GUIDE, TIER_LABEL, emptyProducerEntry, producerEntryValid,
 } from './model';
 import { friendlyError, saveProducerFeedback, useOpsMembers, useOpsProducerFeedback } from './data';
 import { Banner, fmtDate } from './pages';
-import { MASTERY_GUIDE } from './sdpfGuide';
+import { TIER_BADGE } from './EvaluationAdmin';
+import { MASTERY_GUIDE, TierKey } from './sdpfGuide';
 
 const MASTERY_LABEL: Record<MasteryId, string> = Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, c.label])) as Record<MasteryId, string>;
 // Same label + full description an audio engineer sees for this criterion (sdpfGuide); only the
-// rating itself is replaced below by the producer's plain-language note, not a tier.
+// rating itself is replaced below by the producer's own (advisory) tier + plain-language note.
 const CriterionHeader: React.FC<{ id: MasteryId }> = ({ id }) => {
   const t = useT();
   const g = MASTERY_GUIDE[id];
@@ -24,6 +25,29 @@ const CriterionHeader: React.FC<{ id: MasteryId }> = ({ id }) => {
       <p className="text-sm text-gray-700 mt-1.5">{t(g.summary)}</p>
       {g.note && <p className="text-xs text-gray-500 mt-0.5 italic">{t(g.note)}</p>}
     </>
+  );
+};
+
+// Same tier radiogroup an audio engineer rates with (full tier text from the
+// SDPF doc), just writing to the producer's own advisory tier instead.
+const TierRadioGroup: React.FC<{ id: MasteryId; value: EvalTier; onChange: (v: EvalTier) => void }> = ({ id, value, onChange }) => {
+  const t = useT();
+  const name = useId();
+  const g = MASTERY_GUIDE[id];
+  const rows: { tier: EvalTier; text: string }[] = [
+    ...(['D', 'C', 'B', 'A', 'S'] as TierKey[]).map(k => ({ tier: k as EvalTier, text: g.tiers[k] })),
+    { tier: 'not_observed', text: TIER_GUIDE[0].label },
+  ];
+  return (
+    <div role="radiogroup" aria-label={`${id} tier`} className="mt-3 space-y-1.5">
+      {rows.map(r => (
+        <label key={r.tier} className={`flex gap-2.5 items-start rounded-xl px-3 py-2 cursor-pointer border text-sm ${value === r.tier ? 'border-brand bg-brand/10 ring-1 ring-brand' : 'border-gray-200 hover:bg-gray-50'}`}>
+          <input type="radio" name={name} checked={value === r.tier} onChange={() => onChange(r.tier)} className="mt-1" />
+          <span className={`shrink-0 text-xs font-bold rounded-md px-2 py-0.5 mt-0.5 ${TIER_BADGE[r.tier]}`}>{t(TIER_LABEL[r.tier])}</span>
+          <span className="text-gray-700">{t(r.text)}</span>
+        </label>
+      ))}
+    </div>
   );
 };
 
@@ -49,7 +73,7 @@ const ProducerFeedbackEditor: React.FC<{
 
   const save = async () => {
     if (PRODUCER_CRITERIA.some(id => !producerEntryValid(entry(id)))) {
-      setError(t('Add an episode and timestamp for each comment, or mark it Not observed.'));
+      setError(t('Add an episode and timestamp for each comment, or set the tier to Not observed.'));
       return;
     }
     setBusy(true); setError(''); setNotice('');
@@ -68,11 +92,8 @@ const ProducerFeedbackEditor: React.FC<{
               <div key={id} className="rounded-2xl border border-gray-200 bg-white/60 dark:bg-white/5 p-3.5">
                 <CriterionHeader id={id} />
                 <p className="text-sm font-bold text-gray-800 mt-3">{t(PRODUCER_QUESTION[id])}</p>
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 mt-2">
-                  <input type="checkbox" checked={entry(id).notObserved} onChange={e => setEntry(id, { notObserved: e.target.checked })} />
-                  {t('Not observed')}
-                </label>
-                {!entry(id).notObserved && (
+                <TierRadioGroup id={id} value={entry(id).tier} onChange={v => setEntry(id, { tier: v })} />
+                {entry(id).tier !== 'not_observed' && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">
                     <textarea aria-label={t('Comment for {id}', { id })} value={entry(id).comment} onChange={e => setEntry(id, { comment: e.target.value })}
                       rows={2} maxLength={2000} placeholder={t('Plain-language note')} className={`${input} md:col-span-2 !h-auto`} />
@@ -112,7 +133,7 @@ const ProducerFeedbackEditor: React.FC<{
 
 const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ feedback }) => {
   const t = useT();
-  const rated = PRODUCER_CRITERIA.filter(id => feedback.criteria[id]?.notObserved || feedback.criteria[id]?.comment);
+  const rated = PRODUCER_CRITERIA.filter(id => feedback.criteria[id]);
   const light = PRODUCER_LIGHT_CRITERIA.filter(id => feedback.light[id]);
   if (!rated.length && !light.length) return null;
   return (
@@ -122,7 +143,9 @@ const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ 
         const e = feedback.criteria[id]!;
         return (
           <p key={id} className="text-sm text-gray-700">
-            <span className="font-bold">{id}:</span> {e.notObserved ? t('Not observed') : <>{e.comment}{e.evidence && <span className="text-gray-400"> ({e.evidence})</span>}</>}
+            <span className="font-bold">{id}:</span>{' '}
+            <span className={`text-xs font-bold rounded-md px-1.5 py-0.5 ${TIER_BADGE[e.tier]}`}>{t(TIER_LABEL[e.tier])}</span>
+            {e.tier !== 'not_observed' && <>{' '}{e.comment}{e.evidence && <span className="text-gray-400"> ({e.evidence})</span>}</>}
           </p>
         );
       })}
@@ -131,10 +154,11 @@ const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ 
   );
 };
 
-// Story Producers and Leadership give plain-language feedback here (never a
-// rating); evaluators additionally see what every producer wrote, as
-// supplementary context alongside the SDPF matrix. Laid out like the
-// Evaluation page's own member list: pick a member from the list to expand it.
+// Story Producers and Leadership give their own tier + plain-language
+// feedback here (advisory, separate from the official SDPF record);
+// evaluators additionally see what every producer wrote, as supplementary
+// context alongside the SDPF matrix. Laid out like the Evaluation page's
+// own member list: pick a member from the list to expand it.
 export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; canWrite: boolean; canReadAll: boolean }> = ({ uid, selfEmail, canWrite, canReadAll }) => {
   const t = useT();
   const members = useOpsMembers(true);
@@ -147,7 +171,7 @@ export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; ca
     <div className="space-y-5">
       <header>
         <h1 className="font-display font-bold text-2xl text-gray-800">{t('Producer feedback')}</h1>
-        <p className="text-sm text-gray-600">{t('Plain-language notes for the audio lead - not a rating. Tag each comment with the episode and timestamp, or mark the criterion Not observed.')}</p>
+        <p className="text-sm text-gray-600">{t('Your own tier and plain-language notes for the audio lead - advisory context, not the official SDPF record. Tag each comment with the episode and timestamp, or set the tier to Not observed.')}</p>
       </header>
       {members.error && <Banner tone="error">{t(members.error)}</Banner>}
       {feedback.error && <Banner tone="error">{t(feedback.error)}</Banner>}

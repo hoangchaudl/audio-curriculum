@@ -685,11 +685,11 @@ service cloud.firestore {
       allow delete: if isOpsAdmin();
     }
     function opsProducerEntryValid(e) {
-      return e is map && e.keys().hasOnly(['comment', 'evidence', 'notObserved']) &&
+      return e is map && e.keys().hasOnly(['tier', 'comment', 'evidence']) &&
+             e.get('tier', 'not_observed') in ['not_observed', 'D', 'C', 'B', 'A', 'S'] &&
              e.get('comment', '') is string && e.get('comment', '').size() <= 2000 &&
              e.get('evidence', '') is string && e.get('evidence', '').size() <= 200 &&
-             e.get('notObserved', false) is bool &&
-             (e.get('notObserved', false) == true || e.get('comment', '') == '' || e.get('evidence', '') != '');
+             (e.get('tier', 'not_observed') == 'not_observed' || e.get('comment', '') == '' || e.get('evidence', '') != '');
     }
     function opsProducerFeedbackValid(id) {
       let d = request.resource.data;

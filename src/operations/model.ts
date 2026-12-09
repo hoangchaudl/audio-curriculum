@@ -228,11 +228,12 @@ export const effectiveBaseline = (
   [c.id, ev?.baseline[c.id] ?? peakStatus(samples.map(s => s.baseline ?? {}), c.id, BASELINE_ORDER)]));
 
 // ===== Producer feedback =====
-// Informal, evidence-tagged notes from a Story Producer or Leadership about
-// a designer's Mastery criteria - plain language, never a tier. Supplements
-// the audio lead's SDPF rating; it never writes mastery/reliability/handoff.
-// Six criteria get a full entry (comment + evidence + "not observed"); B1 and
-// B3 only need a short note (craft-level nuance a non-engineer can't judge).
+// Evidence-tagged tier + plain-language notes from a Story Producer or
+// Leadership about a designer's Mastery criteria. Supplements the audio
+// lead's SDPF rating; it never writes to OpsEvaluation.mastery/reliability/
+// handoff - the producer's tier is advisory context only, not the record.
+// Six criteria get a full entry (tier + comment + evidence); B1 and B3 only
+// need a short note (craft-level nuance a non-engineer can't tier).
 export const PRODUCER_CRITERIA: MasteryId[] = ['A1', 'A2', 'B2', 'B4', 'C1', 'C2'];
 export const PRODUCER_LIGHT_CRITERIA: MasteryId[] = ['B1', 'B3'];
 export const PRODUCER_QUESTION: Record<MasteryId, string> = {
@@ -246,13 +247,13 @@ export const PRODUCER_QUESTION: Record<MasteryId, string> = {
   C2: 'Does the music build and pay off with the scene?',
 };
 export interface ProducerFeedbackEntry {
+  tier: EvalTier; // same D/C/B/A/S/not_observed scale the audio engineer rates with; advisory, never merged into the official evaluation
   comment: string;
-  evidence: string; // e.g. "Ep 3 @ 12:34" - required whenever a comment is given and notObserved isn't set
-  notObserved: boolean;
+  evidence: string; // e.g. "Ep 3 @ 12:34" - required whenever a comment is given and tier isn't 'not_observed'
 }
-export const emptyProducerEntry: ProducerFeedbackEntry = { comment: '', evidence: '', notObserved: false };
-// A comment needs evidence to be usable (Section: Evidence-Based) unless the producer marks it unseen.
-export const producerEntryValid = (e: ProducerFeedbackEntry) => e.notObserved || e.comment.trim() === '' || e.evidence.trim() !== '';
+export const emptyProducerEntry: ProducerFeedbackEntry = { tier: 'not_observed', comment: '', evidence: '' };
+// A comment needs evidence to be usable (Section: Evidence-Based) unless the tier is Not observed.
+export const producerEntryValid = (e: ProducerFeedbackEntry) => e.tier === 'not_observed' || e.comment.trim() === '' || e.evidence.trim() !== '';
 
 // operationsProducerFeedback/{producerEmail}__{memberEmail}; see firestore.rules.
 export interface OpsProducerFeedback {
