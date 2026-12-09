@@ -1,8 +1,8 @@
 import { useT } from './language';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
-  MasteryId, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
+  MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
   ProducerFeedbackEntry, emptyProducerEntry, producerEntryValid,
 } from './model';
 import { friendlyError, saveProducerFeedback, useOpsMembers, useOpsProducerFeedback } from './data';
@@ -11,24 +11,17 @@ import { Banner, fmtDate } from './pages';
 type Draft = { criteria: Partial<Record<MasteryId, ProducerFeedbackEntry>>; light: Partial<Record<MasteryId, string>> };
 const draftOf = (f: OpsProducerFeedback | undefined): Draft => ({ criteria: f?.criteria ?? {}, light: f?.light ?? {} });
 
-// Story Producers and Leadership give plain-language feedback here (never a
-// rating); evaluators additionally see what every producer wrote, as
-// supplementary context alongside the SDPF matrix.
-export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; canWrite: boolean; canReadAll: boolean }> = ({ uid, selfEmail, canWrite, canReadAll }) => {
+// One member, expanded: the producer's own form (if they can write) and
+// everyone else's feedback for that member (if the viewer can read it all).
+const ProducerFeedbackEditor: React.FC<{
+  uid: string; selfEmail: string; member: OpsMember; canWrite: boolean;
+  mine?: OpsProducerFeedback; others: OpsProducerFeedback[];
+}> = ({ uid, selfEmail, member, canWrite, mine, others }) => {
   const t = useT();
-  const members = useOpsMembers(true);
-  const feedback = useOpsProducerFeedback(true, canReadAll ? undefined : selfEmail);
-  const [selected, setSelected] = useState('');
-  const [draft, setDraft] = useState<Draft>({ criteria: {}, light: {} });
+  const [draft, setDraft] = useState<Draft>(() => draftOf(mine));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-
-  const active = members.items.filter(m => m.active && m.email !== selfEmail);
-  const mine = feedback.items.find(f => f.producerEmail === selfEmail && f.memberEmail === selected);
-  const others = feedback.items.filter(f => f.memberEmail === selected && f.producerEmail !== selfEmail);
-
-  useEffect(() => { setDraft(draftOf(mine)); setError(''); setNotice(''); }, [selected, mine]);
 
   const entry = (id: MasteryId): ProducerFeedbackEntry => draft.criteria[id] ?? emptyProducerEntry;
   const setEntry = (id: MasteryId, patch: Partial<ProducerFeedbackEntry>) =>
@@ -42,27 +35,15 @@ export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; ca
     }
     setBusy(true); setError(''); setNotice('');
     try {
-      await saveProducerFeedback(uid, selfEmail, selected, draft);
+      await saveProducerFeedback(uid, selfEmail, member.email, draft);
       setNotice(t('Feedback saved.'));
     } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
   };
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="font-display font-bold text-2xl text-gray-800">{t('Producer feedback')}</h1>
-        <p className="text-sm text-gray-600">{t('Plain-language notes for the audio lead - not a rating. Tag each comment with the episode and timestamp, or mark the criterion Not observed.')}</p>
-      </header>
-      {members.error && <Banner tone="error">{t(members.error)}</Banner>}
-      {feedback.error && <Banner tone="error">{t(feedback.error)}</Banner>}
-      <div className={card}>
-        <select aria-label={t('Member')} value={selected} onChange={e => setSelected(e.target.value)} className={input}>
-          <option value="">{t('Choose a member…')}</option>
-          {active.map(m => <option key={m.email} value={m.email}>{m.name || m.email}</option>)}
-        </select>
-      </div>
-      {selected && canWrite && (
-        <div className={`${card} space-y-4`}>
+    <div className={`${card} space-y-4 mt-2`}>
+      {canWrite && (
+        <>
           {PRODUCER_CRITERIA.map(id => (
             <div key={id} className="space-y-1.5 pb-4 border-b border-gray-100 last:border-0 last:pb-0">
               <p className="text-sm font-bold text-gray-800">{id} &middot; {t(PRODUCER_QUESTION[id])}</p>
@@ -93,12 +74,12 @@ export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; ca
             <button disabled={busy} onClick={save} className={primaryBtn}>{busy ? t('Saving…') : t('Save feedback')}</button>
             {mine?.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(mine.updatedAt) })}</p>}
           </div>
-        </div>
+        </>
       )}
-      {selected && !canWrite && <Banner>{t('You can view producer feedback here but not add your own.')}</Banner>}
-      {selected && others.length > 0 && (
-        <div className={`${card} space-y-3`}>
-          <h2 className={sectionTitle}>{t('Other producer feedback')}</h2>
+      {!canWrite && <Banner>{t('You can view producer feedback here but not add your own.')}</Banner>}
+      {others.length > 0 && (
+        <div className="space-y-3 pt-2 border-t border-gray-100">
+          <h3 className={sectionTitle}>{t('Other producer feedback')}</h3>
           {others.map(f => <ProducerFeedbackEntries key={f.id} feedback={f} />)}
         </div>
       )}
@@ -123,6 +104,58 @@ const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ 
         );
       })}
       {light.map(id => <p key={id} className="text-sm text-gray-700"><span className="font-bold">{id}:</span> {feedback.light[id]}</p>)}
+    </div>
+  );
+};
+
+// Story Producers and Leadership give plain-language feedback here (never a
+// rating); evaluators additionally see what every producer wrote, as
+// supplementary context alongside the SDPF matrix. Laid out like the
+// Evaluation page's own member list: pick a member from the list to expand it.
+export const ProducerFeedbackPage: React.FC<{ uid: string; selfEmail: string; canWrite: boolean; canReadAll: boolean }> = ({ uid, selfEmail, canWrite, canReadAll }) => {
+  const t = useT();
+  const members = useOpsMembers(true);
+  const feedback = useOpsProducerFeedback(true, canReadAll ? undefined : selfEmail);
+  const [openEmail, setOpenEmail] = useState('');
+
+  const active = members.items.filter(m => m.active && m.email !== selfEmail);
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="font-display font-bold text-2xl text-gray-800">{t('Producer feedback')}</h1>
+        <p className="text-sm text-gray-600">{t('Plain-language notes for the audio lead - not a rating. Tag each comment with the episode and timestamp, or mark the criterion Not observed.')}</p>
+      </header>
+      {members.error && <Banner tone="error">{t(members.error)}</Banner>}
+      {feedback.error && <Banner tone="error">{t(feedback.error)}</Banner>}
+      <section className={card}>
+        {!members.loaded ? <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>
+          : active.length === 0 ? <p className="text-sm text-gray-600">{t('No active members yet.')}</p>
+          : (
+          <ul className="divide-y divide-gray-100">
+            {active.map(m => {
+              const open = openEmail === m.email;
+              const mine = feedback.items.find(f => f.producerEmail === selfEmail && f.memberEmail === m.email);
+              const others = feedback.items.filter(f => f.memberEmail === m.email && f.producerEmail !== selfEmail);
+              return (
+                <li key={m.email} className="py-3">
+                  <button type="button" onClick={() => setOpenEmail(open ? '' : m.email)} aria-expanded={open} className="w-full flex flex-wrap items-center gap-3 text-left">
+                    <span className="flex-1 min-w-[12rem]">
+                      <p className="font-bold text-gray-800">{m.name || m.email}</p>
+                      <p className="text-xs text-gray-500">{m.email}</p>
+                    </span>
+                    {mine?.updatedAt && <span className="text-xs text-gray-500 whitespace-nowrap">{t('Last saved {date}', { date: fmtDate(mine.updatedAt) })}</span>}
+                    <span aria-hidden="true" className={`transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+                  </button>
+                  {open && (
+                    <ProducerFeedbackEditor key={m.email} uid={uid} selfEmail={selfEmail} member={m} canWrite={canWrite} mine={mine} others={others} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 };
