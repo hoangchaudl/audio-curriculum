@@ -186,6 +186,26 @@ export const vi: Record<string, string> = {
   '{email} already has {role} access. Change it to {nextRole}?': '{email} đã có quyền {role}. Đổi thành {nextRole}?',
   '{email} is now {role}.': '{email} hiện có quyền {role}.', 'Revoke Operations access for {email}?{self}': 'Thu hồi quyền Operations của {email}?{self}',
   'Access revoked for {email}.': 'Đã thu hồi quyền của {email}.', 'Access restored for {email}.': 'Đã khôi phục quyền của {email}.', 'changed {date}': 'đổi ngày {date}',
+
+  'Producer feedback': 'Góp ý của producer',
+  'Plain-language notes for the audio lead - not a rating. Tag each comment with the episode and timestamp, or mark the criterion Not observed.':
+    'Ghi chú bằng ngôn ngữ thường cho audio lead - không phải điểm chấm. Mỗi nhận xét cần kèm tập và timestamp, hoặc đánh dấu Chưa quan sát.',
+  'Choose a member…': 'Chọn một thành viên…',
+  'Comment for {id}': 'Nhận xét cho {id}', 'Episode and timestamp for {id}': 'Tập và timestamp cho {id}', 'Note for {id}': 'Ghi chú cho {id}',
+  'Plain-language note': 'Nhận xét bằng ngôn ngữ thường', 'Episode and timestamp, e.g. Ep 3 @ 12:34': 'Tập và timestamp, vd: Tập 3 @ 12:34',
+  'Add an episode and timestamp for each comment, or mark it Not observed.': 'Thêm tập và timestamp cho mỗi nhận xét, hoặc đánh dấu Chưa quan sát.',
+  'Feedback saved.': 'Đã lưu góp ý.', 'Save feedback': 'Lưu góp ý',
+  'You can view producer feedback here but not add your own.': 'Bạn xem được góp ý của producer ở đây nhưng không thể tự thêm.',
+  'Other producer feedback': 'Góp ý khác của producer',
+  'Only Story Producers, Leadership and evaluators see producer feedback.': 'Chỉ Story Producer, Leadership và người chấm điểm mới thấy góp ý của producer.',
+  'Does the story beat and the character’s emotion land for the audience?': 'Mạch cảm xúc nhân vật có dẫn đúng tới khán giả không?',
+  'Does the pacing - the build-up and the impact moment - feel right?': 'Nhịp (xây dựng cao trào và điểm impact) có đúng cảm giác không?',
+  'Do the sound choices fit the scene? (short note)': 'Chọn âm thanh có hợp cảnh không? (góp ý ngắn)',
+  'Does the impact/action land with enough weight?': 'Cú impact/hành động có đủ lực không?',
+  'Short note only, if anything stands out.': 'Chỉ cần góp ý ngắn nếu có gì nổi bật.',
+  'Is the world (space, ambience) consistent and does it feel right?': 'Thế giới (không gian, ambience) có nhất quán và đúng cảm giác không?',
+  'Does the music’s tone, mood and identity fit the title?': 'Tone, mood và bản sắc âm nhạc có đúng với title không?',
+  'Does the music build and pay off with the scene?': 'Nhạc có leo thang và tạo payoff theo cảnh không?',
 };
 
 export const translate = (language: 'en' | 'vi', source: string, values?: Record<string, string | number>) => {

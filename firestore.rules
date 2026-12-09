@@ -512,11 +512,19 @@ service cloud.firestore {
     function isOpsEvaluator() { return isOpsLeader() || (isOpsReader() && tokenEmail() in ['tuxedo@story.co', 'duyly@story.co']); }
     function isOpsEditor() { return opsRoleIs(['editor', 'admin']); }
     function isOpsAdmin() { return opsRoleIs(['admin']); }
+    // Story Producers and Leadership-titled members give producer feedback,
+    // regardless of their OpsRole access level (title is a job function, not access).
+    function isOpsProducerTitle() {
+      return isSignedIn() && tokenEmail() != '' &&
+             exists(/databases/$(database)/documents/operationsMembers/$(tokenEmail())) &&
+             opsMembership().get('active', false) == true &&
+             opsMembership().get('title', '') in ['story_producer', 'leadership'];
+    }
 
     // You read your own membership; Operations admins manage everyone's
     // (no self-grants: writing needs Operations admin already).
     match /operationsMembers/{email} {
-      allow read: if isOpsAdmin() || isOpsEvaluator() || (isSignedIn() && tokenEmail() == email);
+      allow read: if isOpsAdmin() || isOpsEvaluator() || isOpsProducerTitle() || (isSignedIn() && tokenEmail() == email);
       allow create, update: if isOpsAdmin() && opsMemberValid(email);
       allow delete: if isOpsAdmin();
     }
@@ -657,6 +665,43 @@ service cloud.firestore {
              d.handoff.keys().hasOnly(['P1', 'P2', 'P3', 'P4']) &&
              d.handoff.values().hasOnly(['pending', 'pass', 'fail']) &&
              d.get('notes', '') is string && d.get('notes', '').size() <= 20000 &&
+             d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+    }
+
+    // Producer feedback: informal, evidence-tagged notes per (producer,
+    // member) pair, keyed by "producerEmail__memberEmail". Supplementary
+    // context for the SDPF rating - it never touches mastery/reliability/
+    // handoff/baseline. Unlike the locked SDPF evaluations, the producer can
+    // keep editing their own notes; evaluators read everyone's, admins manage any.
+    match /operationsProducerFeedback/{id} {
+      allow read: if isOpsEvaluator() || isOpsAdmin() ||
+                     (isSignedIn() && tokenEmail() != '' && resource.data.producerEmail == tokenEmail());
+      allow create, update: if opsProducerFeedbackValid(id) &&
+                                (isOpsAdmin() || (isOpsProducerTitle() && request.resource.data.producerEmail == tokenEmail()));
+      allow delete: if isOpsAdmin();
+    }
+    function opsProducerEntryValid(e) {
+      return e is map && e.keys().hasOnly(['comment', 'evidence', 'notObserved']) &&
+             e.get('comment', '') is string && e.get('comment', '').size() <= 2000 &&
+             e.get('evidence', '') is string && e.get('evidence', '').size() <= 200 &&
+             e.get('notObserved', false) is bool &&
+             (e.get('notObserved', false) == true || e.get('comment', '') == '' || e.get('evidence', '') != '');
+    }
+    function opsProducerFeedbackValid(id) {
+      let d = request.resource.data;
+      let c = d.get('criteria', {});
+      let l = d.get('light', {});
+      return d.keys().hasOnly(['producerEmail', 'memberEmail', 'criteria', 'light', 'updatedBy', 'updatedAt']) &&
+             d.producerEmail is string && d.producerEmail == d.producerEmail.lower() && d.producerEmail.size() <= 254 &&
+             d.memberEmail is string && d.memberEmail == d.memberEmail.lower() && d.memberEmail.size() <= 254 &&
+             id == d.producerEmail + '__' + d.memberEmail &&
+             c is map && c.keys().hasOnly(['A1', 'A2', 'B2', 'B4', 'C1', 'C2']) &&
+             opsProducerEntryValid(c.get('A1', {})) && opsProducerEntryValid(c.get('A2', {})) &&
+             opsProducerEntryValid(c.get('B2', {})) && opsProducerEntryValid(c.get('B4', {})) &&
+             opsProducerEntryValid(c.get('C1', {})) && opsProducerEntryValid(c.get('C2', {})) &&
+             l is map && l.keys().hasOnly(['B1', 'B3']) &&
+             l.get('B1', '') is string && l.get('B1', '').size() <= 1000 &&
+             l.get('B3', '') is string && l.get('B3', '').size() <= 1000 &&
              d.updatedBy == request.auth.uid && d.updatedAt == request.time;
     }
 

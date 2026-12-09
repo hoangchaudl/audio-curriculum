@@ -227,6 +227,47 @@ export const effectiveBaseline = (
 ): Partial<Record<BaselineId, BaselineStatus>> => Object.fromEntries(TECHNICAL_BASELINE.map(c =>
   [c.id, ev?.baseline[c.id] ?? peakStatus(samples.map(s => s.baseline ?? {}), c.id, BASELINE_ORDER)]));
 
+// ===== Producer feedback =====
+// Informal, evidence-tagged notes from a Story Producer or Leadership about
+// a designer's Mastery criteria - plain language, never a tier. Supplements
+// the audio lead's SDPF rating; it never writes mastery/reliability/handoff.
+// Six criteria get a full entry (comment + evidence + "not observed"); B1 and
+// B3 only need a short note (craft-level nuance a non-engineer can't judge).
+export const PRODUCER_CRITERIA: MasteryId[] = ['A1', 'A2', 'B2', 'B4', 'C1', 'C2'];
+export const PRODUCER_LIGHT_CRITERIA: MasteryId[] = ['B1', 'B3'];
+export const PRODUCER_QUESTION: Record<MasteryId, string> = {
+  A1: 'Does the story beat and the character’s emotion land for the audience?',
+  A2: 'Does the pacing - the build-up and the impact moment - feel right?',
+  B1: 'Do the sound choices fit the scene? (short note)',
+  B2: 'Does the impact/action land with enough weight?',
+  B3: 'Short note only, if anything stands out.',
+  B4: 'Is the world (space, ambience) consistent and does it feel right?',
+  C1: 'Does the music’s tone, mood and identity fit the title?',
+  C2: 'Does the music build and pay off with the scene?',
+};
+export interface ProducerFeedbackEntry {
+  comment: string;
+  evidence: string; // e.g. "Ep 3 @ 12:34" - required whenever a comment is given and notObserved isn't set
+  notObserved: boolean;
+}
+export const emptyProducerEntry: ProducerFeedbackEntry = { comment: '', evidence: '', notObserved: false };
+// A comment needs evidence to be usable (Section: Evidence-Based) unless the producer marks it unseen.
+export const producerEntryValid = (e: ProducerFeedbackEntry) => e.notObserved || e.comment.trim() === '' || e.evidence.trim() !== '';
+
+// operationsProducerFeedback/{producerEmail}__{memberEmail}; see firestore.rules.
+export interface OpsProducerFeedback {
+  id: string;
+  producerEmail: string;
+  memberEmail: string;
+  criteria: Partial<Record<MasteryId, ProducerFeedbackEntry>>; // keys: PRODUCER_CRITERIA
+  light: Partial<Record<MasteryId, string>>; // keys: PRODUCER_LIGHT_CRITERIA
+  updatedAt?: string;
+  updatedBy?: string;
+}
+// Story Producers and Leadership give plain-language feedback; separate from
+// OpsRole (access level), which an evaluator title holder may or may not have.
+export const canGiveProducerFeedback = (title: OpsTitle | undefined) => title === 'story_producer' || title === 'leadership';
+
 export type ContentType = 'sop' | 'checklist' | 'schedule' | 'resource' | 'workshop' | 'naming';
 export type ContentStatus = 'draft' | 'published' | 'archived';
 export interface OpsLink { label: string; url: string }
@@ -408,9 +449,9 @@ export const matchesFilters = (c: OpsContent, f: { q: string; category: string; 
   (!f.workflow || (c.workflows ?? []).includes(f.workflow)) &&
   (!f.status || c.status === f.status);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
+// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/producer-feedback.
 export type Route =
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'producer-feedback' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -420,6 +461,7 @@ export const parseRoute = (hash: string): Route => {
   if (parts[0] === 'naming') return { page: 'naming' };
   if (parts[0] === 'access') return { page: 'access' };
   if (parts[0] === 'evaluation') return { page: 'evaluation' };
+  if (parts[0] === 'producer-feedback') return { page: 'producer-feedback' };
   if (parts[0] === 'edit' && parts[1]) return { page: 'edit', id: parts[1] };
   if (parts[0] === 'new' && parts[1] && parts[1] in SECTIONS) return { page: 'new', type: parts[1] as ContentType };
   const type = TYPE_BY_PATH[parts[0]];

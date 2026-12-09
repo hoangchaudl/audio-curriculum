@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEvaluate, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, sampleStats,
+  canEvaluate, canGiveProducerFeedback, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, producerEntryValid, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
@@ -182,5 +182,23 @@ describe('effectiveMastery (skill matrix cells)', () => {
   it('falls back to samples entirely when there is no recorded evaluation', () => {
     const samples = [{ mastery: { A1: 'D' } } as never, { mastery: { A1: 'A' } } as never];
     expect(effectiveMastery(undefined, samples).A1).toBe('A');
+  });
+});
+
+describe('producerEntryValid (producer feedback)', () => {
+  it('requires evidence for a comment unless marked Not observed', () => {
+    expect(producerEntryValid({ comment: 'Great impact', evidence: '', notObserved: false })).toBe(false);
+    expect(producerEntryValid({ comment: 'Great impact', evidence: 'Ep 3 @ 12:34', notObserved: false })).toBe(true);
+    expect(producerEntryValid({ comment: 'Great impact', evidence: '', notObserved: true })).toBe(true);
+    expect(producerEntryValid({ comment: '', evidence: '', notObserved: false })).toBe(true);
+  });
+});
+
+describe('canGiveProducerFeedback', () => {
+  it('is true only for the Story Producer and Leadership titles', () => {
+    expect(canGiveProducerFeedback('story_producer')).toBe(true);
+    expect(canGiveProducerFeedback('leadership')).toBe(true);
+    expect(canGiveProducerFeedback('sound_designer')).toBe(false);
+    expect(canGiveProducerFeedback(undefined)).toBe(false);
   });
 });

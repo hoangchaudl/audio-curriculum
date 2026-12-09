@@ -8,7 +8,10 @@ import {
   DocumentData, Timestamp, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsRole, OpsTitle, canSeeLeadership, opsAccessFor } from './model';
+import {
+  ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsProducerFeedback, OpsSampleEvaluation, OpsRole, OpsTitle,
+  ProducerFeedbackEntry, canSeeLeadership, opsAccessFor,
+} from './model';
 
 export interface OpsSession {
   loading: boolean;
@@ -17,6 +20,7 @@ export interface OpsSession {
   name: string;
   theme?: 'light' | 'dark';
   access: OpsAccess;
+  title?: OpsTitle;
   error: string | null;
 }
 
@@ -75,6 +79,7 @@ export const useOpsSession = (): OpsSession => {
     name: profile.name || member.data?.name || fbUser?.email || '',
     theme: profile.theme,
     access: uid && !loading ? opsAccessFor(profile.role, member.data) : 'none',
+    title: member.data?.title,
   };
 };
 
@@ -174,6 +179,33 @@ export const useOpsSampleEvaluations = (enabled: boolean) => {
     }), err => setState({ items: [], loaded: true, error: friendlyError(err) }));
   }, [enabled]);
   return state;
+};
+
+// Producer feedback: evaluators load the whole collection (firestore.rules
+// grants it broadly); anyone else can only query their own ("producerEmail
+// == me"), since a bare, unfiltered read of someone else's doc is denied.
+export const useOpsProducerFeedback = (enabled: boolean, ownEmail?: string) => {
+  const [state, setState] = useState<{ items: OpsProducerFeedback[]; loaded: boolean; error: string | null }>({ items: [], loaded: false, error: null });
+  useEffect(() => {
+    setState({ items: [], loaded: false, error: null });
+    if (!enabled) return;
+    const col = collection(db, 'operationsProducerFeedback');
+    const q = ownEmail ? query(col, where('producerEmail', '==', ownEmail)) : col;
+    return onSnapshot(q, snap => setState({
+      items: snap.docs.map(d => ({ id: d.id, ...isoOf(d.data()) }) as OpsProducerFeedback),
+      loaded: true, error: null,
+    }), err => setState({ items: [], loaded: true, error: friendlyError(err) }));
+  }, [enabled, ownEmail]);
+  return state;
+};
+
+export const saveProducerFeedback = (
+  uid: string, producerEmail: string, memberEmail: string,
+  fields: { criteria: Partial<Record<string, ProducerFeedbackEntry>>; light: Partial<Record<string, string>> },
+) => {
+  const p = producerEmail.trim().toLowerCase();
+  const m = memberEmail.trim().toLowerCase();
+  return setDoc(doc(db, 'operationsProducerFeedback', `${p}__${m}`), { producerEmail: p, memberEmail: m, ...fields, ...stamp(uid) });
 };
 
 export const friendlyError = (err: unknown): string => {

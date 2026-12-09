@@ -16,7 +16,7 @@ let env;
 const emailOf = (uid) => `${uid.toLowerCase()}@story.co`;
 const as = (uid) => env.authenticatedContext(uid, { email: emailOf(uid), email_verified: true }).firestore();
 const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
-const member = (uid, role, active = true) => ({ email: emailOf(uid), name: uid, role, active, updatedAt: new Date(), updatedBy: 'admin' });
+const member = (uid, role, active = true, title) => ({ email: emailOf(uid), name: uid, role, ...(title ? { title } : {}), active, updatedAt: new Date(), updatedBy: 'admin' });
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -47,6 +47,8 @@ beforeEach(() => seed(async (db) => {
   await setDoc(doc(db, `operationsMembers/${emailOf('revoked')}`), member('revoked', 'editor', false));
   await setDoc(doc(db, `operationsMembers/${emailOf('noProfile')}`), member('noProfile', 'admin'));
   await setDoc(doc(db, `operationsMembers/${emailOf('weird')}`), member('weird', 'owner'));
+  await setDoc(doc(db, `operationsMembers/${emailOf('producer')}`), member('producer', 'member', true, 'story_producer'));
+  await setDoc(doc(db, `operationsMembers/${emailOf('leadTitle')}`), member('leadTitle', 'member', true, 'leadership'));
   await setDoc(doc(db, 'users/weird'), { id: 'weird', role: 'sound_designer' });
   const base = { ...content('editor'), createdAt: new Date(), updatedAt: new Date() };
   await setDoc(doc(db, 'operationsContent/pub'), { ...base, status: 'published', publishedAt: new Date(), publishedBy: 'admin' });
@@ -373,5 +375,44 @@ describe('operations: per-sample evaluations', () => {
     await assertFails(setDoc(doc(col), sample('opsLeader', { baseline: { proTools: 'expert' } })));
     await assertFails(setDoc(doc(col), sample('opsLeader', { extra: 1 })));
     await assertSucceeds(setDoc(doc(col), sample('opsLeader')));
+  });
+});
+
+describe('operations: producer feedback', () => {
+  const entry = (extra = {}) => ({ comment: 'Great impact', evidence: 'Ep 3 @ 12:34', notObserved: false, ...extra });
+  const feedback = (producer, member_, extra = {}) => ({
+    producerEmail: emailOf(producer), memberEmail: emailOf(member_),
+    criteria: { A1: entry() }, light: { B1: 'Looks fine' },
+    updatedBy: producer, updatedAt: serverTimestamp(), ...extra,
+  });
+  const path = (producer, member_) => `operationsProducerFeedback/${emailOf(producer)}__${emailOf(member_)}`;
+
+  it('Story Producers and Leadership-titled members read the member list and write their own feedback, repeatedly', async () => {
+    for (const uid of ['producer', 'leadTitle']) {
+      await assertSucceeds(getDocs(collection(as(uid), 'operationsMembers')));
+      const ref = doc(as(uid), path(uid, 'opsDesigner'));
+      await assertSucceeds(setDoc(ref, feedback(uid, 'opsDesigner')));
+      await assertSucceeds(setDoc(ref, feedback(uid, 'opsDesigner', { light: { B1: 'Edited note' } }))); // producers keep editing their own
+      await assertSucceeds(getDoc(ref));
+    }
+  });
+  it('a plain member cannot write producer feedback, and cannot read someone else’s', async () => {
+    await assertFails(setDoc(doc(as('opsDesigner'), path('opsDesigner', 'opsDesigner')), feedback('opsDesigner', 'opsDesigner')));
+    await seed(db => setDoc(doc(db, path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner')));
+    await assertFails(getDoc(doc(as('opsDesigner'), path('producer', 'opsDesigner'))));
+  });
+  it('evaluators read every producer’s feedback but cannot write it; admins can', async () => {
+    await seed(db => setDoc(doc(db, path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner')));
+    await assertSucceeds(getDocs(collection(as('opsLeader'), 'operationsProducerFeedback')));
+    await assertFails(setDoc(doc(as('opsLeader'), path('opsLeader', 'opsDesigner')), feedback('opsLeader', 'opsDesigner')));
+    await assertSucceeds(setDoc(doc(as('opsAdmin'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { light: { B1: 'Admin fix' }, updatedBy: 'opsAdmin' })));
+    await assertSucceeds(deleteDoc(doc(as('opsAdmin'), path('producer', 'opsDesigner'))));
+  });
+  it('cannot impersonate another producer, forge the id, or skip evidence on a comment', async () => {
+    await assertFails(setDoc(doc(as('producer'), path('leadTitle', 'opsDesigner')), feedback('producer', 'opsDesigner', { producerEmail: emailOf('leadTitle') })));
+    await assertFails(setDoc(doc(as('producer'), 'operationsProducerFeedback/not-the-right-id'), feedback('producer', 'opsDesigner')));
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '' }) } })));
+    await assertSucceeds(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '', notObserved: true, comment: '' }) } })));
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { B3: entry() } }))); // B3 is light-only, not a full criterion
   });
 });
