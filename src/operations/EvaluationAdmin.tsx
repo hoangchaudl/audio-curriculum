@@ -123,7 +123,7 @@ const RatingsView: React.FC<{ r: Pick<OpsEvaluation, 'mastery' | 'reliability' |
   };
   const groups: [string, React.ReactNode[]][] = [
     ['Mastery', MASTERY_CRITERIA.map(c => { const v = r.mastery[c.id] ?? 'not_observed'; return row(c.id, `${c.id} - ${t(c.label)}`, <Chip className={TIER_BADGE[v]}>{t(TIER_LABEL[v])}</Chip>); })],
-    ['Reliability (gates Senior only)', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), level(RELIABILITY_OPTS, r.reliability?.[c.id])))],
+    ['Reliability', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), level(RELIABILITY_OPTS, r.reliability?.[c.id])))],
     ['Handoff standards', HANDOFF_STANDARDS.map(c => row(c.id, `${c.id} - ${t(c.label)}`, level(HANDOFF_OPTS, r.handoff?.[c.id])))],
     ['Technical baseline', TECHNICAL_BASELINE.map(c => row(c.id, t(c.label), level(BASELINE_OPTS, r.baseline?.[c.id])))],
   ];
@@ -223,7 +223,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       </label>
 
       <div>
-        <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <h3 className={sectionTitle}>{t('Reliability')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
@@ -318,7 +318,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         </div>
       </div>
       <div>
-        <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <h3 className={sectionTitle}>{t('Reliability')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
@@ -467,17 +467,17 @@ const SkillMatrix: React.FC<{
             {MASTERY_GROUPS.map(g => (
               <th key={g} colSpan={MASTERY_CRITERIA.filter(c => c.group === g).length} className="text-center font-bold pb-0.5">{t(g)}</th>
             ))}
-            <th colSpan={RELIABILITY_CRITERIA.length} className="text-center font-bold pb-0.5">{t('Reliability (gates Senior only)')}</th>
+            <th colSpan={RELIABILITY_CRITERIA.length} className="text-center font-bold pb-0.5">{t('Reliability')}</th>
             <th colSpan={HANDOFF_STANDARDS.length} className="text-center font-bold pb-0.5">{t('Handoff standards')}</th>
             <th colSpan={TECHNICAL_BASELINE.length} className="text-center font-bold pb-0.5">{t('Technical baseline')}</th>
             <th />
           </tr>
           <tr className="text-left text-xs text-gray-500">
             <th className="py-1 pr-3">{t('Member')}</th>
-            {MASTERY_CRITERIA.map(c => <th key={c.id} className="py-1 px-1 text-center" title={t(c.label)}>{c.id}</th>)}
-            {RELIABILITY_CRITERIA.map(c => <VerticalHeader key={c.id} title={t(c.label)}>{t(c.label)}</VerticalHeader>)}
-            {HANDOFF_STANDARDS.map(c => <th key={c.id} className="py-1 px-1 text-center" title={t(c.label)}>{c.id}</th>)}
-            {TECHNICAL_BASELINE.map(c => <VerticalHeader key={c.id} title={t(c.label)}>{t(c.label)}</VerticalHeader>)}
+            {MASTERY_CRITERIA.map(c => <th key={c.id} className="py-1 px-1 text-center" title={`${t(c.label)} — ${t(MASTERY_GUIDE[c.id].summary)}`}>{c.id}</th>)}
+            {RELIABILITY_CRITERIA.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(RELIABILITY_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
+            {HANDOFF_STANDARDS.map(c => <th key={c.id} className="py-1 px-1 text-center" title={`${t(c.label)} — ${t(HANDOFF_GUIDE[c.id])}`}>{c.id}</th>)}
+            {TECHNICAL_BASELINE.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(BASELINE_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
             <th className="py-1 pl-3">{t('Level')}</th>
           </tr>
         </thead>

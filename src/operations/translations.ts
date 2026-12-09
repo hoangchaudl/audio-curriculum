@@ -47,7 +47,7 @@ export const vi: Record<string, string> = {
   'Skill matrix': 'Ma trận kỹ năng', 'Member': 'Thành viên', 'Level': 'Mức',
   'What does each tier mean?': 'Mỗi mức nghĩa là gì?', 'Hide tier guide': 'Ẩn bảng giải thích mức',
   'An S tier is corroborated by a second sample (Capstone)': 'Mức S cần một mẫu thứ hai xác nhận (Capstone)',
-  'Reliability (gates Senior only)': 'Độ tin cậy (chỉ chặn lên Senior)', 'Handoff standards': 'Chuẩn bàn giao', 'Technical baseline': 'Nền tảng kỹ thuật',
+  'Reliability': 'Độ tin cậy', 'Handoff standards': 'Chuẩn bàn giao', 'Technical baseline': 'Nền tảng kỹ thuật',
   'Computed suggestion:': 'Gợi ý tự tính:', "A hint, not a decision - the recorded level below is what counts.": 'Chỉ là gợi ý, không phải quyết định - mức ghi nhận bên dưới mới tính.',
   'Recorded level': 'Mức ghi nhận', 'Notes, evidence and development plan': 'Ghi chú, bằng chứng và kế hoạch phát triển', 'Save evaluation': 'Lưu đánh giá',
   'Producer notes': 'Ghi chú của producer',
