@@ -413,6 +413,7 @@ describe('operations: producer feedback', () => {
     await assertFails(setDoc(doc(as('producer'), 'operationsProducerFeedback/not-the-right-id'), feedback('producer', 'opsDesigner')));
     await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '' }) } })));
     await assertSucceeds(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { A1: entry({ evidence: '', tier: 'not_observed', comment: '' }) } })));
-    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { B3: entry() } }))); // B3 is light-only, not a full criterion
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { criteria: { B3: entry() } }))); // B3 isn't a producer criterion at all
+    await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { light: { B1: 'ok', B3: 'nope' } })));
   });
 });

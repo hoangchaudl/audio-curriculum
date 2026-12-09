@@ -703,9 +703,8 @@ service cloud.firestore {
              opsProducerEntryValid(c.get('A1', {})) && opsProducerEntryValid(c.get('A2', {})) &&
              opsProducerEntryValid(c.get('B2', {})) && opsProducerEntryValid(c.get('B4', {})) &&
              opsProducerEntryValid(c.get('C1', {})) && opsProducerEntryValid(c.get('C2', {})) &&
-             l is map && l.keys().hasOnly(['B1', 'B3']) &&
+             l is map && l.keys().hasOnly(['B1']) &&
              l.get('B1', '') is string && l.get('B1', '').size() <= 1000 &&
-             l.get('B3', '') is string && l.get('B3', '').size() <= 1000 &&
              d.updatedBy == request.auth.uid && d.updatedAt == request.time;
     }
 

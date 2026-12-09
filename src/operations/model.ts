@@ -232,10 +232,11 @@ export const effectiveBaseline = (
 // Leadership about a designer's Mastery criteria. Supplements the audio
 // lead's SDPF rating; it never writes to OpsEvaluation.mastery/reliability/
 // handoff - the producer's tier is advisory context only, not the record.
-// Six criteria get a full entry (tier + comment + evidence); B1 and B3 only
-// need a short note (craft-level nuance a non-engineer can't tier).
+// Six criteria get a full entry (tier + comment + evidence); B1 only needs a
+// short note (craft-level nuance a non-engineer can't tier). B3 is dropped -
+// sync/motion support isn't something a producer can judge either way.
 export const PRODUCER_CRITERIA: MasteryId[] = ['A1', 'A2', 'B2', 'B4', 'C1', 'C2'];
-export const PRODUCER_LIGHT_CRITERIA: MasteryId[] = ['B1', 'B3'];
+export const PRODUCER_LIGHT_CRITERIA: MasteryId[] = ['B1'];
 export const PRODUCER_QUESTION: Record<MasteryId, string> = {
   A1: 'Does the story beat and the character’s emotion land for the audience?',
   A2: 'Does the pacing - the build-up and the impact moment - feel right?',

@@ -388,7 +388,13 @@ export const OperationsApp: React.FC = () => {
       // title with no evaluator access instead gets just the plain-language
       // producer feedback form (a handful of Mastery criteria, no ratings).
       if (canEvaluate(access, session.email)) return <EvaluationPage uid={uid!} canEdit={access === 'admin'} />;
-      if (canGiveProducerFeedback(effectiveTitle)) return <ProducerFeedbackPage uid={uid!} selfEmail={session.email} canWrite canReadAll={false} />;
+      if (canGiveProducerFeedback(effectiveTitle)) {
+        // A real admin (even while previewing as a Story Producer) can also enter
+        // feedback on behalf of any producer - e.g. notes collected by chat or in
+        // person - so it's there, under that producer's own name, once they log in.
+        const admin = session.access === 'admin';
+        return <ProducerFeedbackPage uid={uid!} selfEmail={session.email} canWrite canReadAll={admin} canActAsAnyProducer={admin} />;
+      }
       return <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
     }
     if (route.page === 'new' || route.page === 'edit') {
