@@ -3,11 +3,10 @@ import React, { useEffect, useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   EvalTier, MASTERY_CRITERIA, MasteryId, OpsMember, OpsProducerFeedback, PRODUCER_CRITERIA, PRODUCER_LIGHT_CRITERIA, PRODUCER_QUESTION,
-  ProducerFeedbackEntry, TIER_GUIDE, TIER_LABEL, canGiveProducerFeedback, emptyProducerEntry, producerEntryValid,
+  ProducerFeedbackEntry, TIER_BADGE, TIER_GUIDE, TIER_LABEL, canGiveProducerFeedback, emptyProducerEntry, producerEntryValid,
 } from './model';
 import { friendlyError, saveProducerFeedback, useOpsMembers, useOpsProducerFeedback } from './data';
 import { Banner, fmtDate } from './pages';
-import { TIER_BADGE } from './EvaluationAdmin';
 import { MASTERY_GUIDE, TierKey } from './sdpfGuide';
 
 const MASTERY_LABEL: Record<MasteryId, string> = Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, c.label])) as Record<MasteryId, string>;
@@ -165,7 +164,10 @@ const ProducerFeedbackPanel: React.FC<{
   );
 };
 
-const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ feedback }) => {
+// One producer's saved feedback for one member, read-only; reused both in the
+// producer's own view (as "other producer feedback") and in the evaluator's
+// Evaluation page (as supplementary context next to the official SDPF rating).
+export const ProducerFeedbackEntries: React.FC<{ feedback: OpsProducerFeedback }> = ({ feedback }) => {
   const t = useT();
   const rated = PRODUCER_CRITERIA.filter(id => feedback.criteria[id]);
   const light = PRODUCER_LIGHT_CRITERIA.filter(id => feedback.light[id]);

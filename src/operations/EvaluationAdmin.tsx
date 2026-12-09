@@ -3,23 +3,20 @@ import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
-  MASTERY_CRITERIA, OPS_TITLES, OPS_TITLE_LABEL, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsTitle,
+  MASTERY_CRITERIA, OPS_TITLES, OPS_TITLE_LABEL, OpsEvaluation, OpsMember, OpsProducerFeedback, OpsSampleEvaluation, OpsTitle,
   RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_BADGE, TIER_GUIDE, TIER_LABEL,
   effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
-import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
+import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsProducerFeedback, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
+import { ProducerFeedbackEntries } from './ProducerFeedback';
 import { BASELINE_GUIDE, BASELINE_NOTE, HANDOFF_GUIDE, HANDOFF_NOTE, MASTERY_GUIDE, RELIABILITY_GUIDE, RELIABILITY_NOTE, TierKey } from './sdpfGuide';
 
 const MASTERY_GROUPS = [...new Set(MASTERY_CRITERIA.map(c => c.group))];
 
 // Mastery criterion with the doc's full wording: every tier's meaning is
 // visible up front as a radio list, so evaluators compare before choosing.
-export const TIER_BADGE: Record<string, string> = {
-  D: 'bg-red-100 text-red-700', C: 'bg-orange-100 text-orange-700', B: 'bg-yellow-100 text-yellow-800',
-  A: 'bg-green-100 text-green-700', S: 'bg-purple-100 text-purple-700', not_observed: 'bg-gray-100 text-gray-600',
-};
 const MasteryField: React.FC<{ c: typeof MASTERY_CRITERIA[number]; value: EvalTier; onChange: (v: EvalTier) => void }> = ({ c, value, onChange }) => {
   const t = useT();
   const name = useId();
@@ -514,6 +511,20 @@ const SkillMatrix: React.FC<{
   );
 };
 
+// Read-only: what Story Producers/Leadership wrote for this member, if
+// anything - advisory context alongside the official SDPF rating above.
+const MemberProducerFeedback: React.FC<{ email: string; feedback: OpsProducerFeedback[] }> = ({ email, feedback }) => {
+  const t = useT();
+  const mine = feedback.filter(f => f.memberEmail === email);
+  if (mine.length === 0) return null;
+  return (
+    <div className={`${card} space-y-3 mt-2`}>
+      <h3 className={sectionTitle}>{t('Producer feedback')}</h3>
+      {mine.map(f => <ProducerFeedbackEntries key={f.id} feedback={f} />)}
+    </div>
+  );
+};
+
 // Leadership/admin only (see firestore.rules operationsEvaluations and the
 // route guard in OperationsApp.tsx). Rates each active Audio Hub member
 // against the Sound Designer Proficiency Framework doc.
@@ -522,6 +533,7 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
   const members = useOpsMembers(true);
   const evaluations = useOpsEvaluations(true);
   const samples = useOpsSampleEvaluations(true);
+  const producerFeedback = useOpsProducerFeedback(true);
   const [openEmail, setOpenEmail] = useState('');
   const [editing, setEditing] = useState(''); // email whose overall evaluation is being edited
   const [titleFilter, setTitleFilter] = useState<OpsTitle | ''>('');
@@ -588,6 +600,7 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
                     ? <EvaluationView ev={ev} sampleLevel={autoOf(m.email)} canEdit={canEdit} onEdit={() => setEditing(m.email)} />
                     : <MemberEditor uid={uid} email={m.email} existing={ev} sampleLevel={autoOf(m.email)} canPickLevel={canEdit} onSaved={() => setEditing('')} onCancel={ev ? () => setEditing('') : undefined} />)}
                   {open && <MemberSamples uid={uid} email={m.email} canEdit={canEdit} samples={samples} />}
+                  {open && <MemberProducerFeedback email={m.email} feedback={producerFeedback.items} />}
                 </li>
               );
             })}
