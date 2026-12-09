@@ -449,9 +449,9 @@ export const matchesFilters = (c: OpsContent, f: { q: string; category: string; 
   (!f.workflow || (c.workflows ?? []).includes(f.workflow)) &&
   (!f.status || c.status === f.status);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/producer-feedback.
+// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
 export type Route =
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'producer-feedback' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -460,8 +460,8 @@ export const parseRoute = (hash: string): Route => {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'naming') return { page: 'naming' };
   if (parts[0] === 'access') return { page: 'access' };
-  if (parts[0] === 'evaluation') return { page: 'evaluation' };
-  if (parts[0] === 'producer-feedback') return { page: 'producer-feedback' };
+  // "producer-feedback" is kept as an alias so an old bookmark still lands somewhere useful.
+  if (parts[0] === 'evaluation' || parts[0] === 'producer-feedback') return { page: 'evaluation' };
   if (parts[0] === 'edit' && parts[1]) return { page: 'edit', id: parts[1] };
   if (parts[0] === 'new' && parts[1] && parts[1] in SECTIONS) return { page: 'new', type: parts[1] as ContentType };
   const type = TYPE_BY_PATH[parts[0]];
