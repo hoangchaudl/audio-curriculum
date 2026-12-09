@@ -424,6 +424,10 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
   const active = members.items.filter(m => m.active);
   const autoOf = (email: string) => levelFromSamples(samples.items.filter(s => s.email === email));
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
+  const levelOf = (email: string) => evalOf(email)?.level || autoOf(email);
+  const distribution = (['senior', 'mid2', 'mid1', 'junior', 'below_baseline', ''] as SdpfLevel[])
+    .map(level => ({ level, n: active.filter(m => levelOf(m.email) === level).length }))
+    .filter(d => d.n > 0);
 
   return (
     <div className="space-y-5">
@@ -432,6 +436,12 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
         <p className="text-sm text-gray-600">{t('Rate each Audio Hub member against the Sound Designer Proficiency Framework (SDPF). Visible to leadership, admins and the audio engineer evaluators only - members never see this page.')}</p>
       </header>
       {(members.error || evaluations.error) && <Banner tone="error">{t(members.error || evaluations.error || '')}</Banner>}
+      {members.loaded && evaluations.loaded && distribution.length > 0 && (
+        <div className={`${card} flex flex-wrap items-center gap-2 text-sm`}>
+          <span className="font-bold text-gray-800">{t('Levels across {count} active members:', { count: active.length })}</span>
+          {distribution.map(d => <Chip key={d.level || 'none'} className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[d.level])} × {d.n}</Chip>)}
+        </div>
+      )}
       <section className={card}>
         {!members.loaded || !evaluations.loaded ? <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>
           : active.length === 0 ? <p className="text-sm text-gray-600">{t('No active members yet.')}</p>

@@ -43,6 +43,7 @@ export const vi: Record<string, string> = {
     'Đánh giá từng thành viên Audio Hub theo khung năng lực Sound Designer (SDPF). Chỉ leadership, admin và các audio engineer đánh giá thấy được - member không bao giờ thấy trang này.',
   'Only leadership, admins and evaluators see evaluations.': 'Chỉ leadership, admin và người đánh giá được xem đánh giá.',
   'No active members yet.': 'Chưa có thành viên nào đang hoạt động.',
+  'Levels across {count} active members:': 'Mức của {count} thành viên đang hoạt động:',
   'What does each tier mean?': 'Mỗi mức nghĩa là gì?', 'Hide tier guide': 'Ẩn bảng giải thích mức',
   'An S tier is corroborated by a second sample (Capstone)': 'Mức S cần một mẫu thứ hai xác nhận (Capstone)',
   'Reliability (gates Senior only)': 'Độ tin cậy (chỉ chặn lên Senior)', 'Handoff standards': 'Chuẩn bàn giao', 'Technical baseline': 'Nền tảng kỹ thuật',
