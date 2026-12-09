@@ -99,6 +99,8 @@ export interface OpsEvaluation {
   capstoneCorroborated: boolean;
   level: SdpfLevel;
   notes?: string;
+  // Plain-text remarks from production (not part of the SDPF rating itself).
+  producerNotes?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -184,6 +186,37 @@ export const effectiveMastery = (
   samples: Pick<OpsSampleEvaluation, 'mastery'>[],
 ): Record<MasteryId, EvalTier> =>
   Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, ev?.mastery[c.id] ?? peakTier(samples, c.id)])) as Record<MasteryId, EvalTier>;
+
+// Worst-to-best order for the three plain-level axes, so the skill matrix can
+// take a peak the same way mastery does. 'na' (baseline) is deliberately left
+// off the scale - it means the criterion doesn't apply, not a demonstrated level.
+const RELIABILITY_ORDER: ReliabilityStatus[] = ['concern', 'not_yet', 'pass'];
+const HANDOFF_ORDER: HandoffStatus[] = ['fail', 'pending', 'pass'];
+const BASELINE_ORDER: BaselineStatus[] = ['not_yet', 'supported', 'independent'];
+const peakStatus = <Id extends string, T extends string>(samples: Partial<Record<Id, T>>[], id: Id, order: readonly T[]): T | undefined =>
+  samples.reduce<T | undefined>((best, s) => {
+    const v = s[id];
+    if (v === undefined || !order.includes(v)) return best;
+    return best === undefined || order.indexOf(v) > order.indexOf(best) ? v : best;
+  }, undefined);
+
+export const effectiveReliability = (
+  ev: Pick<OpsEvaluation, 'reliability'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'reliability'>[],
+): Partial<Record<ReliabilityId, ReliabilityStatus>> => Object.fromEntries(RELIABILITY_CRITERIA.map(c =>
+  [c.id, ev?.reliability[c.id] ?? peakStatus(samples.map(s => s.reliability ?? {}), c.id, RELIABILITY_ORDER)]));
+
+export const effectiveHandoff = (
+  ev: Pick<OpsEvaluation, 'handoff'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'handoff'>[],
+): Partial<Record<HandoffId, HandoffStatus>> => Object.fromEntries(HANDOFF_STANDARDS.map(c =>
+  [c.id, ev?.handoff[c.id] ?? peakStatus(samples.map(s => s.handoff ?? {}), c.id, HANDOFF_ORDER)]));
+
+export const effectiveBaseline = (
+  ev: Pick<OpsEvaluation, 'baseline'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'baseline'>[],
+): Partial<Record<BaselineId, BaselineStatus>> => Object.fromEntries(TECHNICAL_BASELINE.map(c =>
+  [c.id, ev?.baseline[c.id] ?? peakStatus(samples.map(s => s.baseline ?? {}), c.id, BASELINE_ORDER)]));
 
 export type ContentType = 'sop' | 'checklist' | 'schedule' | 'resource' | 'workshop' | 'naming';
 export type ContentStatus = 'draft' | 'published' | 'archived';

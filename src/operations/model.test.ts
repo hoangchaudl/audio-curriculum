@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canEvaluate, effectiveMastery, levelFromSamples, sampleStats,
+  canEvaluate, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';

@@ -608,7 +608,7 @@ service cloud.firestore {
     }
     function opsEvaluationValid(email) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['email', 'mastery', 'reliability', 'handoff', 'baseline', 'capstoneCorroborated', 'level', 'notes', 'updatedBy', 'updatedAt']) &&
+      return d.keys().hasOnly(['email', 'mastery', 'reliability', 'handoff', 'baseline', 'capstoneCorroborated', 'level', 'notes', 'producerNotes', 'updatedBy', 'updatedAt']) &&
              d.email == email && email == email.lower() && email.size() <= 254 &&
              d.get('mastery', {}) is map &&
              d.mastery.keys().hasOnly(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2']) &&
@@ -625,6 +625,7 @@ service cloud.firestore {
              d.get('capstoneCorroborated', false) is bool &&
              d.get('level', '') in ['', 'below_baseline', 'junior', 'mid1', 'mid2', 'senior'] &&
              d.get('notes', '') is string && d.get('notes', '').size() <= 20000 &&
+             d.get('producerNotes', '') is string && d.get('producerNotes', '').size() <= 20000 &&
              d.updatedBy == request.auth.uid && d.updatedAt == request.time;
     }
 

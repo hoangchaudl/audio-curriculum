@@ -4,7 +4,8 @@ import { card, input, primaryBtn, sectionTitle } from '../components/assessment/
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
   MASTERY_CRITERIA, OpsEvaluation, OpsMember, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, effectiveMastery, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL,
+  effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
@@ -146,6 +147,12 @@ const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canE
       </div>
       <RatingsView r={ev} />
       {ev.notes && <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.notes}</p>}
+      {ev.producerNotes && (
+        <div>
+          <h4 className="font-bold text-sm text-gray-800 mb-1">{t('Producer notes')}</h4>
+          <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.producerNotes}</p>
+        </div>
+      )}
       {ev.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(ev.updatedAt) })}</p>}
     </div>
   );
@@ -182,7 +189,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
     try {
       await saveEvaluation(uid, email, {
         mastery: draft.mastery, reliability: draft.reliability, handoff: draft.handoff, baseline: draft.baseline,
-        capstoneCorroborated: draft.capstoneCorroborated, level: draft.level === sampleLevel && sampleLevel ? '' : draft.level || suggestion, // blank = follow the samples notes: draft.notes ?? '',
+        capstoneCorroborated: draft.capstoneCorroborated,
+        level: draft.level === sampleLevel && sampleLevel ? '' : draft.level || suggestion, // blank = follow the samples
+        notes: draft.notes ?? '', producerNotes: draft.producerNotes ?? '',
       });
       onSaved();
     } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
@@ -259,6 +268,11 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
         {t('Notes, evidence and development plan')}
         <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
+      </label>
+
+      <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+        {t('Producer notes')}
+        <textarea value={draft.producerNotes ?? ''} onChange={e => setDraft(d => ({ ...d, producerNotes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
       </label>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -411,9 +425,32 @@ const MemberSamples: React.FC<{ uid: string; email: string; canEdit: boolean; sa
   );
 };
 
-// Overview grid: every active member's mastery tier per criterion, grouped
-// the same way as the editor (Narrative / Sound Design / Music), plus their
-// overall level - the "skill matrix" view of the same data as the list below.
+// A plain-level cell (Reliability/Handoff/Technical baseline): a colored
+// symbol, worst to best, with the full label as a tooltip. 'na' and an
+// unrated criterion both show as a neutral dash/dot, never as "bad".
+const STATUS_SYMBOL: Record<keyof typeof TONE, string> = { bad: '✕', mid: '●', good: '✓' };
+const StatusCell: React.FC<{ value?: string; options: readonly { value: string; label: string; tone: keyof typeof TONE }[] }> = ({ value, options }) => {
+  const t = useT();
+  const o = options.find(x => x.value === value);
+  const label = o ? t(o.label) : value === 'na' ? t('Not applicable') : t('Not rated');
+  return (
+    <span title={label} className={`inline-block text-xs font-bold rounded-md px-1.5 py-0.5 ${o ? TONE[o.tone] : 'bg-gray-100 text-gray-400'}`}>
+      {o ? STATUS_SYMBOL[o.tone] : '–'}
+    </span>
+  );
+};
+// A column header rotated upright-to-vertical, for criteria with no short
+// code (Reliability/Technical baseline); the full label is still a tooltip.
+const VerticalHeader: React.FC<{ children: React.ReactNode; title: string }> = ({ children, title }) => (
+  <th className="py-1 px-1 align-bottom" title={title}>
+    <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-left">{children}</span>
+  </th>
+);
+
+// Overview grid: every active member's rating per SDPF criterion (Mastery,
+// Reliability, Handoff, Technical baseline), grouped the same way as the
+// editor, plus their overall level - the "skill matrix" view of the same
+// data as the list below.
 const SkillMatrix: React.FC<{
   members: OpsMember[];
   evalOf: (email: string) => OpsEvaluation | undefined;
@@ -430,11 +467,17 @@ const SkillMatrix: React.FC<{
             {MASTERY_GROUPS.map(g => (
               <th key={g} colSpan={MASTERY_CRITERIA.filter(c => c.group === g).length} className="text-center font-bold pb-0.5">{t(g)}</th>
             ))}
+            <th colSpan={RELIABILITY_CRITERIA.length} className="text-center font-bold pb-0.5">{t('Reliability (gates Senior only)')}</th>
+            <th colSpan={HANDOFF_STANDARDS.length} className="text-center font-bold pb-0.5">{t('Handoff standards')}</th>
+            <th colSpan={TECHNICAL_BASELINE.length} className="text-center font-bold pb-0.5">{t('Technical baseline')}</th>
             <th />
           </tr>
           <tr className="text-left text-xs text-gray-500">
             <th className="py-1 pr-3">{t('Member')}</th>
             {MASTERY_CRITERIA.map(c => <th key={c.id} className="py-1 px-1 text-center" title={t(c.label)}>{c.id}</th>)}
+            {RELIABILITY_CRITERIA.map(c => <VerticalHeader key={c.id} title={t(c.label)}>{t(c.label)}</VerticalHeader>)}
+            {HANDOFF_STANDARDS.map(c => <th key={c.id} className="py-1 px-1 text-center" title={t(c.label)}>{c.id}</th>)}
+            {TECHNICAL_BASELINE.map(c => <VerticalHeader key={c.id} title={t(c.label)}>{t(c.label)}</VerticalHeader>)}
             <th className="py-1 pl-3">{t('Level')}</th>
           </tr>
         </thead>
@@ -443,6 +486,9 @@ const SkillMatrix: React.FC<{
             const samples = samplesOf(m.email);
             const ev = evalOf(m.email);
             const mastery = effectiveMastery(ev, samples);
+            const reliability = effectiveReliability(ev, samples);
+            const handoff = effectiveHandoff(ev, samples);
+            const baseline = effectiveBaseline(ev, samples);
             const level = ev?.level || levelFromSamples(samples);
             return (
               <tr key={m.email} className="border-t border-gray-100">
@@ -454,6 +500,9 @@ const SkillMatrix: React.FC<{
                     </span>
                   </td>
                 ))}
+                {RELIABILITY_CRITERIA.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={reliability[c.id]} options={RELIABILITY_OPTS} /></td>)}
+                {HANDOFF_STANDARDS.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={handoff[c.id]} options={HANDOFF_OPTS} /></td>)}
+                {TECHNICAL_BASELINE.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={baseline[c.id]} options={BASELINE_OPTS} /></td>)}
                 <td className="py-1.5 pl-3 whitespace-nowrap"><Chip className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[level])}</Chip></td>
               </tr>
             );

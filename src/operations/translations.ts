@@ -50,6 +50,7 @@ export const vi: Record<string, string> = {
   'Reliability (gates Senior only)': 'Độ tin cậy (chỉ chặn lên Senior)', 'Handoff standards': 'Chuẩn bàn giao', 'Technical baseline': 'Nền tảng kỹ thuật',
   'Computed suggestion:': 'Gợi ý tự tính:', "A hint, not a decision - the recorded level below is what counts.": 'Chỉ là gợi ý, không phải quyết định - mức ghi nhận bên dưới mới tính.',
   'Recorded level': 'Mức ghi nhận', 'Notes, evidence and development plan': 'Ghi chú, bằng chứng và kế hoạch phát triển', 'Save evaluation': 'Lưu đánh giá',
+  'Producer notes': 'Ghi chú của producer',
   'Last saved {date}': 'Lưu lần cuối {date}',
   'Not yet recorded': 'Chưa ghi nhận', 'Below Junior': 'Dưới Junior', 'Junior': 'Junior', 'Mid I': 'Mid I', 'Mid II': 'Mid II', 'Senior': 'Senior',
   'Not observed': 'Chưa quan sát', 'D - Developing': 'D - Đang phát triển', 'C - Cursory': 'C - Sơ lược', 'B - Basic': 'B - Cơ bản',

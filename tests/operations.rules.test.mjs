@@ -302,7 +302,9 @@ describe('operations: SDPF evaluations', () => {
     await assertFails(setDoc(ref, evaluation('opsAdmin', { mastery: { A1: 'Z' } })));
     await assertFails(setDoc(ref, evaluation('opsAdmin', { level: 'expert' })));
     await assertFails(setDoc(ref, evaluation('opsAdmin', { extra: 'nope' })));
+    await assertFails(setDoc(ref, evaluation('opsAdmin', { producerNotes: 123 })));
     await assertSucceeds(setDoc(ref, evaluation('opsAdmin')));
+    await assertSucceeds(setDoc(ref, evaluation('opsAdmin', { producerNotes: 'Shipped a day late, client happy with the mix.' })));
   });
 });
 
