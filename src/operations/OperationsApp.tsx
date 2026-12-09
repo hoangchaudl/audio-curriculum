@@ -1,7 +1,7 @@
 import { useT, useLanguage, LanguageSwitch } from './language';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText, MessageSquare } from 'lucide-react';
+import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
 import { auth } from '../firebase';
 import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -240,9 +240,19 @@ const NAV: { href: string; label: string; icon: React.ReactNode; match: (r: Rout
   }, ...(type === 'naming' ? [{ href: '#/naming', label: 'Naming Builder', icon: <FileText className="w-5 h-5" />, match: (r: Route) => r.page === 'naming' }] : [])]),
 ];
 
+// A Hub admin can preview the Evaluation page as another audience without
+// touching their real account: 'member' drops evaluator access, 'producer'
+// also pretends the account holds a Story Producer title.
+export type PreviewAs = 'admin' | 'member' | 'producer';
+const PREVIEW_OPTIONS: { value: PreviewAs; label: string }[] = [
+  { value: 'admin', label: 'Admin (real)' },
+  { value: 'member', label: 'Member' },
+  { value: 'producer', label: 'Story Producer' },
+];
+
 // `access` is what the screens render for: an admin previewing as a member
 // gets 'member' here while `session.access` stays 'admin'.
-const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; previewMember: boolean; onPreviewMember: (on: boolean) => void; children: React.ReactNode }> = ({ session, access, route, previewMember, onPreviewMember, children }) => {
+const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: OpsSession['title']; route: Route; previewAs: PreviewAs; onPreviewAs: (mode: PreviewAs) => void; children: React.ReactNode }> = ({ session, access, effectiveTitle, route, previewAs, onPreviewAs, children }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   // Desktop: the sidebar slides away and returns when the pointer hits the left edge
@@ -252,11 +262,8 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
   useEffect(() => setOpen(false), [route]);
   const links = [
     ...NAV,
-    ...(canEvaluate(access, session.email)
+    ...(canEvaluate(access, session.email) || canGiveProducerFeedback(effectiveTitle)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
-      : []),
-    ...(canGiveProducerFeedback(session.title) || canEvaluate(access, session.email)
-      ? [{ href: '#/producer-feedback', label: t('Producer feedback'), icon: <MessageSquare className="w-5 h-5" />, match: (r: Route) => r.page === 'producer-feedback' }]
       : []),
     ...(access === 'admin'
       ? [{ href: '#/access', label: t('Access'), icon: <Users className="w-5 h-5" />, match: (r: Route) => r.page === 'access' }]
@@ -301,14 +308,17 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
             <span className="w-8 h-8 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center flex-shrink-0" aria-hidden="true">{session.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()}</span>
             <p className="min-w-0 leading-tight">
               <span className="block text-sm font-semibold text-gray-900 truncate">{session.name}</span>
-              <span className="block text-xs text-rail-ink capitalize">{t("Audio Hub ")}{access}{previewMember ? t(' (preview)') : ''}</span>
+              <span className="block text-xs text-rail-ink capitalize">{t("Audio Hub ")}{access}{previewAs !== 'admin' ? t(' (preview)') : ''}</span>
             </p>
           </div>
           {session.access === 'admin' && (
-            <button onClick={() => onPreviewMember(!previewMember)} aria-pressed={previewMember}
-              className={`w-full text-xs font-semibold rounded-full px-3 py-1.5 border transition-colors ${previewMember ? 'bg-brand text-white border-transparent' : 'bg-white/60 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/10 border-white/70 dark:border-white/10 text-gray-700'}`}>
-              {previewMember ? t('Return to admin view') : t('Preview as member')}
-            </button>
+            <label className="block text-xs font-semibold text-gray-700">
+              {t('Preview as')}
+              <select value={previewAs} onChange={e => onPreviewAs(e.target.value as PreviewAs)}
+                className="mt-1 w-full text-xs font-semibold rounded-full px-3 py-1.5 border bg-white/60 dark:bg-white/5 border-white/70 dark:border-white/10">
+                {PREVIEW_OPTIONS.map(o => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+              </select>
+            </label>
           )}
           <div className="flex gap-2">
             <a href="/" className="text-xs font-semibold bg-white/60 dark:bg-white/5 hover:bg-white/80 dark:hover:bg-white/10 border border-white/70 dark:border-white/10 rounded-full px-3 py-1.5 text-gray-700">{t("Training Program")}</a>
@@ -325,10 +335,14 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
           <img src="/storyco-logo-text-dark.png" alt="" aria-hidden="true" className="h-6 w-auto hidden dark:block" />
           <span className="ml-auto"><HubThemeToggle /></span>
         </div>
-        {previewMember && (
+        {previewAs !== 'admin' && (
           <div role="status" className="flex flex-wrap items-center gap-3 bg-warm text-white text-xs font-semibold px-4 md:px-7 py-2 flex-shrink-0">
-            <span className="flex-1 min-w-48">{t("Previewing as a member: you see only published items and no editing. You're still signed in as an admin.")}</span>
-            <button onClick={() => onPreviewMember(false)} className="bg-white/90 text-ember rounded-full px-3 py-1 font-bold">{t("Return to admin view")}</button>
+            <span className="flex-1 min-w-48">
+              {previewAs === 'producer'
+                ? t("Previewing as a Story Producer: you see only published items, no editing, and the restricted Evaluation view. You're still signed in as an admin.")
+                : t("Previewing as a member: you see only published items and no editing. You're still signed in as an admin.")}
+            </span>
+            <button onClick={() => onPreviewAs('admin')} className="bg-white/90 text-ember rounded-full px-3 py-1 font-bold">{t("Return to admin view")}</button>
           </div>
         )}
         <main className="flex-1 overflow-y-auto p-4 md:p-7">
@@ -352,8 +366,10 @@ export const OperationsApp: React.FC = () => {
   const storedTheme = useStoredTheme();
   useApplyTheme(storedTheme ?? session.theme ?? osTheme);
   const uid = session.fbUser?.uid;
-  const [previewMember, setPreviewMember] = useState(false);
-  const access: OpsAccess = session.access === 'admin' && previewMember ? 'member' : session.access;
+  const [previewAs, setPreviewAs] = useState<PreviewAs>('admin');
+  const access: OpsAccess = session.access === 'admin' && previewAs !== 'admin' ? 'member' : session.access;
+  // Previewing as a producer pretends the account holds that title, without touching real data.
+  const effectiveTitle = previewAs === 'producer' ? 'story_producer' : session.title;
   const content = useOpsContent(uid, access);
 
   // Tab title: team name on the sign-in screen, "Audio Hub" once signed in.
@@ -367,13 +383,13 @@ export const OperationsApp: React.FC = () => {
   const page = (() => {
     if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
-    if (route.page === 'evaluation') return canEvaluate(access, session.email) ? <EvaluationPage uid={uid!} canEdit={access === 'admin'} /> : <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
-    if (route.page === 'producer-feedback') {
-      const canWrite = canGiveProducerFeedback(session.title);
-      const canReadAll = canEvaluate(access, session.email);
-      return canWrite || canReadAll
-        ? <ProducerFeedbackPage uid={uid!} selfEmail={session.email} canWrite={canWrite} canReadAll={canReadAll} />
-        : <p>{t("Only Story Producers, Leadership and evaluators see producer feedback.")}</p>;
+    if (route.page === 'evaluation') {
+      // Evaluators get the full SDPF skill matrix; a Story Producer/Leadership
+      // title with no evaluator access instead gets just the plain-language
+      // producer feedback form (a handful of Mastery criteria, no ratings).
+      if (canEvaluate(access, session.email)) return <EvaluationPage uid={uid!} canEdit={access === 'admin'} />;
+      if (canGiveProducerFeedback(effectiveTitle)) return <ProducerFeedbackPage uid={uid!} selfEmail={session.email} canWrite canReadAll={false} />;
+      return <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
     }
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
@@ -385,7 +401,7 @@ export const OperationsApp: React.FC = () => {
   })();
 
   return (
-    <Shell session={session} access={access} route={route} previewMember={previewMember} onPreviewMember={setPreviewMember}>
+    <Shell session={session} access={access} effectiveTitle={effectiveTitle} route={route} previewAs={previewAs} onPreviewAs={setPreviewAs}>
       <Suspense fallback={<p role="status" className="text-gray-400 font-bold text-sm">{t("Loading…")}</p>}>{page}</Suspense>
     </Shell>
   );
