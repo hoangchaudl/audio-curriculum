@@ -439,22 +439,11 @@ const StatusCell: React.FC<{ value?: string; options: readonly { value: string; 
     </span>
   );
 };
-// A column header rotated upright-to-vertical, for criteria with no short
-// code (Reliability/Technical baseline); the full label is still a tooltip.
+// A column header rotated upright-to-vertical - short and legible without
+// widening the matrix; the full description is still the cell's tooltip.
 const VerticalHeader: React.FC<{ children: React.ReactNode; title: string }> = ({ children, title }) => (
   <th className="py-1 px-1 align-bottom" title={title}>
     <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-left">{children}</span>
-  </th>
-);
-// Shorten a doc description for display under a header's short code; the
-// full text is still the cell's tooltip.
-const brief = (s: string, max = 42) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
-// A short-code header (Mastery/Handoff) with the doc's description right
-// under the code, so it's visible without hovering.
-const CodeHeader: React.FC<{ code: string; label: string; description: string }> = ({ code, label, description }) => (
-  <th className="py-1 px-1 align-bottom text-center min-w-[5rem]" title={`${label} — ${description}`}>
-    <div className="font-bold">{code}</div>
-    <div className="font-normal normal-case text-[9px] text-gray-400 leading-tight whitespace-normal">{brief(description)}</div>
   </th>
 );
 
@@ -485,9 +474,9 @@ const SkillMatrix: React.FC<{
           </tr>
           <tr className="text-left text-xs text-gray-500">
             <th className="py-1 pr-3 align-bottom">{t('Member')}</th>
-            {MASTERY_CRITERIA.map(c => <CodeHeader key={c.id} code={c.id} label={t(c.label)} description={t(MASTERY_GUIDE[c.id].summary)} />)}
+            {MASTERY_CRITERIA.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(MASTERY_GUIDE[c.id].summary)}`}>{c.id} · {t(c.label)}</VerticalHeader>)}
             {RELIABILITY_CRITERIA.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(RELIABILITY_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
-            {HANDOFF_STANDARDS.map(c => <CodeHeader key={c.id} code={c.id} label={t(c.label)} description={t(HANDOFF_GUIDE[c.id])} />)}
+            {HANDOFF_STANDARDS.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(HANDOFF_GUIDE[c.id])}`}>{c.id} · {t(c.label)}</VerticalHeader>)}
             {TECHNICAL_BASELINE.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(BASELINE_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
             <th className="py-1 pl-3 align-bottom">{t('Level')}</th>
           </tr>
