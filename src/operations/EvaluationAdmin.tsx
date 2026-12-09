@@ -3,8 +3,10 @@ import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
-  MASTERY_CRITERIA, OpsEvaluation, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
-  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
+  MASTERY_CRITERIA, OPS_TITLES, OPS_TITLE_LABEL, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsTitle,
+  RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
+  SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL,
+  effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
 import { deleteSampleEvaluation, friendlyError, saveEvaluation, saveSampleEvaluation, useOpsEvaluations, useOpsMembers, useOpsSampleEvaluations } from './data';
 import { Banner, fmtDate } from './pages';
@@ -122,7 +124,7 @@ const RatingsView: React.FC<{ r: Pick<OpsEvaluation, 'mastery' | 'reliability' |
   };
   const groups: [string, React.ReactNode[]][] = [
     ['Mastery', MASTERY_CRITERIA.map(c => { const v = r.mastery[c.id] ?? 'not_observed'; return row(c.id, `${c.id} - ${t(c.label)}`, <Chip className={TIER_BADGE[v]}>{t(TIER_LABEL[v])}</Chip>); })],
-    ['Reliability (gates Senior only)', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), level(RELIABILITY_OPTS, r.reliability?.[c.id])))],
+    ['Reliability', RELIABILITY_CRITERIA.map(c => row(c.id, t(c.label), level(RELIABILITY_OPTS, r.reliability?.[c.id])))],
     ['Handoff standards', HANDOFF_STANDARDS.map(c => row(c.id, `${c.id} - ${t(c.label)}`, level(HANDOFF_OPTS, r.handoff?.[c.id])))],
     ['Technical baseline', TECHNICAL_BASELINE.map(c => row(c.id, t(c.label), level(BASELINE_OPTS, r.baseline?.[c.id])))],
   ];
@@ -146,6 +148,12 @@ const EvaluationView: React.FC<{ ev: OpsEvaluation; sampleLevel: SdpfLevel; canE
       </div>
       <RatingsView r={ev} />
       {ev.notes && <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.notes}</p>}
+      {ev.producerNotes && (
+        <div>
+          <h4 className="font-bold text-sm text-gray-800 mb-1">{t('Producer notes')}</h4>
+          <p className="text-sm text-gray-700 whitespace-pre-wrap bg-sky/40 rounded-xl p-3">{ev.producerNotes}</p>
+        </div>
+      )}
       {ev.updatedAt && <p className="text-xs text-gray-500">{t('Last saved {date}', { date: fmtDate(ev.updatedAt) })}</p>}
     </div>
   );
@@ -182,7 +190,9 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
     try {
       await saveEvaluation(uid, email, {
         mastery: draft.mastery, reliability: draft.reliability, handoff: draft.handoff, baseline: draft.baseline,
-        capstoneCorroborated: draft.capstoneCorroborated, level: draft.level === sampleLevel && sampleLevel ? '' : draft.level || suggestion, // blank = follow the samples notes: draft.notes ?? '',
+        capstoneCorroborated: draft.capstoneCorroborated,
+        level: draft.level === sampleLevel && sampleLevel ? '' : draft.level || suggestion, // blank = follow the samples
+        notes: draft.notes ?? '', producerNotes: draft.producerNotes ?? '',
       });
       onSaved();
     } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
@@ -214,7 +224,7 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
       </label>
 
       <div>
-        <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <h3 className={sectionTitle}>{t('Reliability')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
@@ -261,6 +271,11 @@ const MemberEditor: React.FC<{ uid: string; email: string; existing?: OpsEvaluat
         <textarea value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
       </label>
 
+      <label className="flex flex-col gap-1 text-xs font-semibold text-gray-700">
+        {t('Producer notes')}
+        <textarea value={draft.producerNotes ?? ''} onChange={e => setDraft(d => ({ ...d, producerNotes: e.target.value }))} rows={4} maxLength={20000} className={`${input} !h-auto`} />
+      </label>
+
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy} onClick={save} className={primaryBtn}>{busy ? t('Saving…') : t('Save evaluation')}</button>
         {onCancel && <button type="button" disabled={busy} onClick={onCancel} className="text-sm font-bold text-gray-600 hover:underline">{t('Cancel')}</button>}
@@ -304,7 +319,7 @@ const SampleEditor: React.FC<{ uid: string; email: string; sample: OpsSampleEval
         </div>
       </div>
       <div>
-        <h3 className={sectionTitle}>{t('Reliability (gates Senior only)')}</h3>
+        <h3 className={sectionTitle}>{t('Reliability')}</h3>
         <p className="text-xs text-gray-500 mt-1">{t(RELIABILITY_NOTE)}</p>
         <div className="grid grid-cols-1 gap-3 mt-2">
           {RELIABILITY_CRITERIA.map(c => (
@@ -411,6 +426,94 @@ const MemberSamples: React.FC<{ uid: string; email: string; canEdit: boolean; sa
   );
 };
 
+// A plain-level cell (Reliability/Handoff/Technical baseline): a colored
+// symbol, worst to best, with the full label as a tooltip. 'na' and an
+// unrated criterion both show as a neutral dash/dot, never as "bad".
+const STATUS_SYMBOL: Record<keyof typeof TONE, string> = { bad: '✕', mid: '●', good: '✓' };
+const StatusCell: React.FC<{ value?: string; options: readonly { value: string; label: string; tone: keyof typeof TONE }[] }> = ({ value, options }) => {
+  const t = useT();
+  const o = options.find(x => x.value === value);
+  const label = o ? t(o.label) : value === 'na' ? t('Not applicable') : t('Not rated');
+  return (
+    <span title={label} className={`inline-block text-xs font-bold rounded-md px-1.5 py-0.5 ${o ? TONE[o.tone] : 'bg-gray-100 text-gray-400'}`}>
+      {o ? STATUS_SYMBOL[o.tone] : '–'}
+    </span>
+  );
+};
+// A column header rotated upright-to-vertical - short and legible without
+// widening the matrix; the full description is still the cell's tooltip.
+const VerticalHeader: React.FC<{ children: React.ReactNode; title: string }> = ({ children, title }) => (
+  <th className="py-1 px-1 align-bottom" title={title}>
+    <span className="inline-block [writing-mode:vertical-rl] rotate-180 whitespace-nowrap text-left">{children}</span>
+  </th>
+);
+
+// Overview grid: every active member's rating per SDPF criterion (Mastery,
+// Reliability, Handoff, Technical baseline), grouped the same way as the
+// editor, plus their overall level - the "skill matrix" view of the same
+// data as the list below.
+const SkillMatrix: React.FC<{
+  members: OpsMember[];
+  evalOf: (email: string) => OpsEvaluation | undefined;
+  samplesOf: (email: string) => OpsSampleEvaluation[];
+}> = ({ members, evalOf, samplesOf }) => {
+  const t = useT();
+  return (
+    <div className={`${card} overflow-x-auto`}>
+      <h2 className={sectionTitle}>{t('Skill matrix')}</h2>
+      <table className="w-full text-sm mt-2 border-collapse">
+        <thead>
+          <tr className="text-[10px] uppercase tracking-wide text-gray-400">
+            <th />
+            {MASTERY_GROUPS.map(g => (
+              <th key={g} colSpan={MASTERY_CRITERIA.filter(c => c.group === g).length} className="text-center font-bold pb-0.5">{t(g)}</th>
+            ))}
+            <th colSpan={RELIABILITY_CRITERIA.length} className="text-center font-bold pb-0.5">{t('Reliability')}</th>
+            <th colSpan={HANDOFF_STANDARDS.length} className="text-center font-bold pb-0.5">{t('Handoff standards')}</th>
+            <th colSpan={TECHNICAL_BASELINE.length} className="text-center font-bold pb-0.5">{t('Technical baseline')}</th>
+            <th />
+          </tr>
+          <tr className="text-left text-xs text-gray-500">
+            <th className="py-1 pr-3 align-bottom">{t('Member')}</th>
+            {MASTERY_CRITERIA.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(MASTERY_GUIDE[c.id].summary)}`}>{c.id} · {t(c.label)}</VerticalHeader>)}
+            {RELIABILITY_CRITERIA.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(RELIABILITY_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
+            {HANDOFF_STANDARDS.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(HANDOFF_GUIDE[c.id])}`}>{c.id} · {t(c.label)}</VerticalHeader>)}
+            {TECHNICAL_BASELINE.map(c => <VerticalHeader key={c.id} title={`${t(c.label)} — ${t(BASELINE_GUIDE[c.id])}`}>{t(c.label)}</VerticalHeader>)}
+            <th className="py-1 pl-3 align-bottom">{t('Level')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map(m => {
+            const samples = samplesOf(m.email);
+            const ev = evalOf(m.email);
+            const mastery = effectiveMastery(ev, samples);
+            const reliability = effectiveReliability(ev, samples);
+            const handoff = effectiveHandoff(ev, samples);
+            const baseline = effectiveBaseline(ev, samples);
+            const level = ev?.level || levelFromSamples(samples);
+            return (
+              <tr key={m.email} className="border-t border-gray-100">
+                <td className="py-1.5 pr-3 font-bold text-gray-800 whitespace-nowrap">{m.name || m.email}</td>
+                {MASTERY_CRITERIA.map(c => (
+                  <td key={c.id} className="py-1.5 px-1 text-center">
+                    <span title={t(TIER_LABEL[mastery[c.id]])} className={`inline-block text-xs font-bold rounded-md px-1.5 py-0.5 ${TIER_BADGE[mastery[c.id]]}`}>
+                      {mastery[c.id] === 'not_observed' ? '–' : mastery[c.id]}
+                    </span>
+                  </td>
+                ))}
+                {RELIABILITY_CRITERIA.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={reliability[c.id]} options={RELIABILITY_OPTS} /></td>)}
+                {HANDOFF_STANDARDS.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={handoff[c.id]} options={HANDOFF_OPTS} /></td>)}
+                {TECHNICAL_BASELINE.map(c => <td key={c.id} className="py-1.5 px-1 text-center"><StatusCell value={baseline[c.id]} options={BASELINE_OPTS} /></td>)}
+                <td className="py-1.5 pl-3 whitespace-nowrap"><Chip className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[level])}</Chip></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
 // Leadership/admin only (see firestore.rules operationsEvaluations and the
 // route guard in OperationsApp.tsx). Rates each active Audio Hub member
 // against the Sound Designer Proficiency Framework doc.
@@ -421,9 +524,15 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
   const samples = useOpsSampleEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
   const [editing, setEditing] = useState(''); // email whose overall evaluation is being edited
-  const active = members.items.filter(m => m.active);
+  const [titleFilter, setTitleFilter] = useState<OpsTitle | ''>('');
+  const allActive = members.items.filter(m => m.active);
+  const active = titleFilter ? allActive.filter(m => m.title === titleFilter) : allActive;
   const autoOf = (email: string) => levelFromSamples(samples.items.filter(s => s.email === email));
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
+  const levelOf = (email: string) => evalOf(email)?.level || autoOf(email);
+  const distribution = (['senior', 'mid2', 'mid1', 'junior', 'below_baseline', ''] as SdpfLevel[])
+    .map(level => ({ level, n: active.filter(m => levelOf(m.email) === level).length }))
+    .filter(d => d.n > 0);
 
   return (
     <div className="space-y-5">
@@ -432,9 +541,33 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
         <p className="text-sm text-gray-600">{t('Rate each Audio Hub member against the Sound Designer Proficiency Framework (SDPF). Visible to leadership, admins and the audio engineer evaluators only - members never see this page.')}</p>
       </header>
       {(members.error || evaluations.error) && <Banner tone="error">{t(members.error || evaluations.error || '')}</Banner>}
+      {members.loaded && allActive.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-bold text-gray-600">{t('Filter by title:')}</span>
+          <button type="button" onClick={() => setTitleFilter('')}
+            className={`text-xs font-bold rounded-full px-3 py-1 ${!titleFilter ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600'}`}>
+            {t('All')} ({allActive.length})
+          </button>
+          {OPS_TITLES.map(ti => (
+            <button key={ti} type="button" onClick={() => setTitleFilter(ti)}
+              className={`text-xs font-bold rounded-full px-3 py-1 ${titleFilter === ti ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600'}`}>
+              {t(OPS_TITLE_LABEL[ti])} ({allActive.filter(m => m.title === ti).length})
+            </button>
+          ))}
+        </div>
+      )}
+      {members.loaded && evaluations.loaded && distribution.length > 0 && (
+        <div className={`${card} flex flex-wrap items-center gap-2 text-sm`}>
+          <span className="font-bold text-gray-800">{t('Levels across {count} active members:', { count: active.length })}</span>
+          {distribution.map(d => <Chip key={d.level || 'none'} className="bg-sky text-navy">{t(SDPF_LEVEL_LABEL[d.level])} × {d.n}</Chip>)}
+        </div>
+      )}
+      {members.loaded && evaluations.loaded && samples.loaded && active.length > 0 && (
+        <SkillMatrix members={active} evalOf={evalOf} samplesOf={email => samples.items.filter(s => s.email === email)} />
+      )}
       <section className={card}>
         {!members.loaded || !evaluations.loaded ? <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>
-          : active.length === 0 ? <p className="text-sm text-gray-600">{t('No active members yet.')}</p>
+          : active.length === 0 ? <p className="text-sm text-gray-600">{t(titleFilter ? 'No active members with this title.' : 'No active members yet.')}</p>
           : (
           <ul className="divide-y divide-gray-100">
             {active.map(m => {

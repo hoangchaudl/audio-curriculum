@@ -5,12 +5,21 @@
 export type OpsRole = 'member' | 'leadership' | 'editor' | 'admin';
 export type OpsAccess = OpsRole | 'none';
 
+// A member's job function, for filtering the Evaluation page. Separate from
+// OpsRole, which is their Audio Hub access level, not what they do.
+export type OpsTitle = 'sound_designer' | 'audio_engineer' | 'leadership' | 'story_producer';
+export const OPS_TITLES: OpsTitle[] = ['sound_designer', 'audio_engineer', 'leadership', 'story_producer'];
+export const OPS_TITLE_LABEL: Record<OpsTitle, string> = {
+  sound_designer: 'Sound Designer', audio_engineer: 'Audio Engineer', leadership: 'Leadership', story_producer: 'Story Producer',
+};
+
 // operationsMembers/{lowercased email}. Admin-managed; see firestore.rules.
 export interface OpsMember {
   id: string; // = email
   email: string;
   name?: string;
   role: OpsRole;
+  title?: OpsTitle;
   active: boolean;
   updatedAt?: string;
   updatedBy?: string;
@@ -99,6 +108,8 @@ export interface OpsEvaluation {
   capstoneCorroborated: boolean;
   level: SdpfLevel;
   notes?: string;
+  // Plain-text remarks from production (not part of the SDPF rating itself).
+  producerNotes?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -157,22 +168,105 @@ export const suggestedLevel = (
   return base === 'mid2' && capstoneCorroborated && hasCapstone(mastery) && reliabilityGatesMet(reliability) ? 'senior' : base;
 };
 
+// Peak tier a criterion was given across a set of samples (SDPF: a level is
+// the best work reliably shown, not an average).
+const peakTier = (samples: Pick<OpsSampleEvaluation, 'mastery'>[], id: MasteryId): EvalTier =>
+  samples.reduce<EvalTier>((best, s) => {
+    const t = s.mastery[id] ?? 'not_observed';
+    return TIER_RANK[t] > TIER_RANK[best] ? t : best;
+  }, 'not_observed');
+
 // Level suggested from a designer's rated samples, so evaluators never pick one.
-// Peak proficiency per criterion (SDPF: a level is the best work reliably shown);
-// a Capstone needs the same criterion at S in two samples; a Reliability gate
+// A Capstone needs the same criterion at S in two samples; a Reliability gate
 // passes only if every sample says Pass.
 export const levelFromSamples = (samples: Pick<OpsSampleEvaluation, 'mastery' | 'reliability'>[]): SdpfLevel => {
   if (!samples.length) return '';
-  const mastery: Partial<Record<MasteryId, EvalTier>> = {};
-  for (const c of MASTERY_CRITERIA) {
-    const given = samples.map(s => s.mastery[c.id] ?? 'not_observed');
-    mastery[c.id] = given.reduce<EvalTier>((best, t) => (TIER_RANK[t] > TIER_RANK[best] ? t : best), 'not_observed');
-  }
+  const mastery = Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, peakTier(samples, c.id)])) as Partial<Record<MasteryId, EvalTier>>;
   const capstone = MASTERY_CRITERIA.some(c => samples.filter(s => s.mastery[c.id] === 'S').length >= 2);
   const reliability: Partial<Record<ReliabilityId, ReliabilityStatus>> = {};
   for (const c of RELIABILITY_CRITERIA) reliability[c.id] = samples.every(s => s.reliability?.[c.id] === 'pass') ? 'pass' : 'not_yet';
   return suggestedLevel(mastery, reliability, capstone);
 };
+
+// Per-criterion tier for the skill matrix: the recorded evaluation's rating
+// where an admin gave one, else the peak tier from that member's samples.
+export const effectiveMastery = (
+  ev: Pick<OpsEvaluation, 'mastery'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'mastery'>[],
+): Record<MasteryId, EvalTier> =>
+  Object.fromEntries(MASTERY_CRITERIA.map(c => [c.id, ev?.mastery[c.id] ?? peakTier(samples, c.id)])) as Record<MasteryId, EvalTier>;
+
+// Worst-to-best order for the three plain-level axes, so the skill matrix can
+// take a peak the same way mastery does. 'na' (baseline) is deliberately left
+// off the scale - it means the criterion doesn't apply, not a demonstrated level.
+const RELIABILITY_ORDER: ReliabilityStatus[] = ['concern', 'not_yet', 'pass'];
+const HANDOFF_ORDER: HandoffStatus[] = ['fail', 'pending', 'pass'];
+const BASELINE_ORDER: BaselineStatus[] = ['not_yet', 'supported', 'independent'];
+const peakStatus = <Id extends string, T extends string>(samples: Partial<Record<Id, T>>[], id: Id, order: readonly T[]): T | undefined =>
+  samples.reduce<T | undefined>((best, s) => {
+    const v = s[id];
+    if (v === undefined || !order.includes(v)) return best;
+    return best === undefined || order.indexOf(v) > order.indexOf(best) ? v : best;
+  }, undefined);
+
+export const effectiveReliability = (
+  ev: Pick<OpsEvaluation, 'reliability'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'reliability'>[],
+): Partial<Record<ReliabilityId, ReliabilityStatus>> => Object.fromEntries(RELIABILITY_CRITERIA.map(c =>
+  [c.id, ev?.reliability[c.id] ?? peakStatus(samples.map(s => s.reliability ?? {}), c.id, RELIABILITY_ORDER)]));
+
+export const effectiveHandoff = (
+  ev: Pick<OpsEvaluation, 'handoff'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'handoff'>[],
+): Partial<Record<HandoffId, HandoffStatus>> => Object.fromEntries(HANDOFF_STANDARDS.map(c =>
+  [c.id, ev?.handoff[c.id] ?? peakStatus(samples.map(s => s.handoff ?? {}), c.id, HANDOFF_ORDER)]));
+
+export const effectiveBaseline = (
+  ev: Pick<OpsEvaluation, 'baseline'> | undefined,
+  samples: Pick<OpsSampleEvaluation, 'baseline'>[],
+): Partial<Record<BaselineId, BaselineStatus>> => Object.fromEntries(TECHNICAL_BASELINE.map(c =>
+  [c.id, ev?.baseline[c.id] ?? peakStatus(samples.map(s => s.baseline ?? {}), c.id, BASELINE_ORDER)]));
+
+// ===== Producer feedback =====
+// Informal, evidence-tagged notes from a Story Producer or Leadership about
+// a designer's Mastery criteria - plain language, never a tier. Supplements
+// the audio lead's SDPF rating; it never writes mastery/reliability/handoff.
+// Six criteria get a full entry (comment + evidence + "not observed"); B1 and
+// B3 only need a short note (craft-level nuance a non-engineer can't judge).
+export const PRODUCER_CRITERIA: MasteryId[] = ['A1', 'A2', 'B2', 'B4', 'C1', 'C2'];
+export const PRODUCER_LIGHT_CRITERIA: MasteryId[] = ['B1', 'B3'];
+export const PRODUCER_QUESTION: Record<MasteryId, string> = {
+  A1: 'Does the story beat and the character’s emotion land for the audience?',
+  A2: 'Does the pacing - the build-up and the impact moment - feel right?',
+  B1: 'Do the sound choices fit the scene? (short note)',
+  B2: 'Does the impact/action land with enough weight?',
+  B3: 'Short note only, if anything stands out.',
+  B4: 'Is the world (space, ambience) consistent and does it feel right?',
+  C1: 'Does the music’s tone, mood and identity fit the title?',
+  C2: 'Does the music build and pay off with the scene?',
+};
+export interface ProducerFeedbackEntry {
+  comment: string;
+  evidence: string; // e.g. "Ep 3 @ 12:34" - required whenever a comment is given and notObserved isn't set
+  notObserved: boolean;
+}
+export const emptyProducerEntry: ProducerFeedbackEntry = { comment: '', evidence: '', notObserved: false };
+// A comment needs evidence to be usable (Section: Evidence-Based) unless the producer marks it unseen.
+export const producerEntryValid = (e: ProducerFeedbackEntry) => e.notObserved || e.comment.trim() === '' || e.evidence.trim() !== '';
+
+// operationsProducerFeedback/{producerEmail}__{memberEmail}; see firestore.rules.
+export interface OpsProducerFeedback {
+  id: string;
+  producerEmail: string;
+  memberEmail: string;
+  criteria: Partial<Record<MasteryId, ProducerFeedbackEntry>>; // keys: PRODUCER_CRITERIA
+  light: Partial<Record<MasteryId, string>>; // keys: PRODUCER_LIGHT_CRITERIA
+  updatedAt?: string;
+  updatedBy?: string;
+}
+// Story Producers and Leadership give plain-language feedback; separate from
+// OpsRole (access level), which an evaluator title holder may or may not have.
+export const canGiveProducerFeedback = (title: OpsTitle | undefined) => title === 'story_producer' || title === 'leadership';
 
 export type ContentType = 'sop' | 'checklist' | 'schedule' | 'resource' | 'workshop' | 'naming';
 export type ContentStatus = 'draft' | 'published' | 'archived';
@@ -355,9 +449,9 @@ export const matchesFilters = (c: OpsContent, f: { q: string; category: string; 
   (!f.workflow || (c.workflows ?? []).includes(f.workflow)) &&
   (!f.status || c.status === f.status);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
+// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/producer-feedback.
 export type Route =
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'producer-feedback' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -367,6 +461,7 @@ export const parseRoute = (hash: string): Route => {
   if (parts[0] === 'naming') return { page: 'naming' };
   if (parts[0] === 'access') return { page: 'access' };
   if (parts[0] === 'evaluation') return { page: 'evaluation' };
+  if (parts[0] === 'producer-feedback') return { page: 'producer-feedback' };
   if (parts[0] === 'edit' && parts[1]) return { page: 'edit', id: parts[1] };
   if (parts[0] === 'new' && parts[1] && parts[1] in SECTIONS) return { page: 'new', type: parts[1] as ContentType };
   const type = TYPE_BY_PATH[parts[0]];

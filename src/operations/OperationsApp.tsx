@@ -1,13 +1,13 @@
 import { useT, useLanguage, LanguageSwitch } from './language';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
+import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText, MessageSquare } from 'lucide-react';
 import { auth } from '../firebase';
 import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -17,6 +17,7 @@ import { DetailPage, HomePage, ListPage } from './pages';
 const EditorPage = lazy(() => import('./Editor').then(m => ({ default: m.EditorPage })));
 const AccessPage = lazy(() => import('./AccessAdmin').then(m => ({ default: m.AccessPage })));
 const EvaluationPage = lazy(() => import('./EvaluationAdmin').then(m => ({ default: m.EvaluationPage })));
+const ProducerFeedbackPage = lazy(() => import('./ProducerFeedback').then(m => ({ default: m.ProducerFeedbackPage })));
 
 const useRoute = () => {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -254,6 +255,9 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; route: Route; pr
     ...(canEvaluate(access, session.email)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
       : []),
+    ...(canGiveProducerFeedback(session.title) || canEvaluate(access, session.email)
+      ? [{ href: '#/producer-feedback', label: t('Producer feedback'), icon: <MessageSquare className="w-5 h-5" />, match: (r: Route) => r.page === 'producer-feedback' }]
+      : []),
     ...(access === 'admin'
       ? [{ href: '#/access', label: t('Access'), icon: <Users className="w-5 h-5" />, match: (r: Route) => r.page === 'access' }]
       : []),
@@ -364,6 +368,13 @@ export const OperationsApp: React.FC = () => {
     if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
     if (route.page === 'evaluation') return canEvaluate(access, session.email) ? <EvaluationPage uid={uid!} canEdit={access === 'admin'} /> : <p>{t("Only leadership, admins and evaluators see evaluations.")}</p>;
+    if (route.page === 'producer-feedback') {
+      const canWrite = canGiveProducerFeedback(session.title);
+      const canReadAll = canEvaluate(access, session.email);
+      return canWrite || canReadAll
+        ? <ProducerFeedbackPage uid={uid!} selfEmail={session.email} canWrite={canWrite} canReadAll={canReadAll} />
+        : <p>{t("Only Story Producers, Leadership and evaluators see producer feedback.")}</p>;
+    }
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;
