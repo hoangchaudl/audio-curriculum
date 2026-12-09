@@ -42,6 +42,11 @@ export const TIER_GUIDE: { tier: EvalTier; label: string }[] = [
   { tier: 'A', label: 'Deliberate, cohesive craft with a clear, specific identity and no redundant emphasis.' },
   { tier: 'S', label: "A specific, corroborated moment that deepens the viewer's understanding or feeling." },
 ];
+// Shared between the official SDPF ratings and the producer's own advisory tier.
+export const TIER_BADGE: Record<EvalTier, string> = {
+  D: 'bg-red-100 text-red-700', C: 'bg-orange-100 text-orange-700', B: 'bg-yellow-100 text-yellow-800',
+  A: 'bg-green-100 text-green-700', S: 'bg-purple-100 text-purple-700', not_observed: 'bg-gray-100 text-gray-600',
+};
 
 export const MASTERY_CRITERIA = [
   { id: 'A1', group: 'Narrative', label: 'Narrative and emotional intent' },
