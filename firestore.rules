@@ -674,8 +674,12 @@ service cloud.firestore {
     // handoff/baseline. Unlike the locked SDPF evaluations, the producer can
     // keep editing their own notes; evaluators read everyone's, admins manage any.
     match /operationsProducerFeedback/{id} {
+      // "Read your own" checks the id's own producerEmail prefix, not
+      // resource.data: a collection-query rule that touches resource.data is
+      // rejected outright in production (unlike the local rules emulator),
+      // even behind an OR a broader grant would already satisfy.
       allow read: if isOpsEvaluator() || isOpsAdmin() ||
-                     (isSignedIn() && tokenEmail() != '' && resource.data.producerEmail == tokenEmail());
+                     (isSignedIn() && tokenEmail() != '' && id.split('__')[0] == tokenEmail());
       allow create, update: if opsProducerFeedbackValid(id) &&
                                 (isOpsAdmin() || (isOpsProducerTitle() && request.resource.data.producerEmail == tokenEmail()));
       allow delete: if isOpsAdmin();
