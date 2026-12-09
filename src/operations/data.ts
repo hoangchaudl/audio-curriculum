@@ -8,7 +8,7 @@ import {
   DocumentData, Timestamp, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsRole, canSeeLeadership, opsAccessFor } from './model';
+import { ContentType, OpsAccess, OpsContent, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsRole, OpsTitle, canSeeLeadership, opsAccessFor } from './model';
 
 export interface OpsSession {
   loading: boolean;
@@ -219,9 +219,9 @@ export const publishRevision = async (uid: string, draft: OpsContent) => {
 
 export const deleteContent = (id: string, restricted?: boolean) => deleteDoc(doc(db, colOf(restricted), id));
 
-export const saveMember = (uid: string, m: { email: string; name: string; role: OpsRole; active: boolean }) => {
+export const saveMember = (uid: string, m: { email: string; name: string; role: OpsRole; title?: OpsTitle; active: boolean }) => {
   const email = m.email.trim().toLowerCase();
-  return setDoc(doc(db, 'operationsMembers', email), { email, name: m.name.trim(), role: m.role, active: m.active, ...stamp(uid) });
+  return setDoc(doc(db, 'operationsMembers', email), { email, name: m.name.trim(), role: m.role, title: m.title ?? '', active: m.active, ...stamp(uid) });
 };
 
 export const saveEvaluation = (uid: string, email: string, fields: Omit<OpsEvaluation, 'id' | 'email' | 'updatedAt' | 'updatedBy'>) => {

@@ -522,9 +522,10 @@ service cloud.firestore {
     }
     function opsMemberValid(email) {
       let d = request.resource.data;
-      return d.keys().hasOnly(['email', 'name', 'role', 'active', 'updatedAt', 'updatedBy']) &&
+      return d.keys().hasOnly(['email', 'name', 'role', 'title', 'active', 'updatedAt', 'updatedBy']) &&
              d.email == email && email == email.lower() && email.size() <= 254 &&
              d.role in ['member', 'leadership', 'editor', 'admin'] &&
+             d.get('title', '') in ['', 'sound_designer', 'audio_engineer', 'leadership', 'story_producer'] &&
              d.active is bool &&
              d.get('name', '') is string && d.get('name', '').size() <= 100 &&
              d.updatedBy == request.auth.uid && d.updatedAt == request.time;

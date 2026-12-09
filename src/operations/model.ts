@@ -5,12 +5,21 @@
 export type OpsRole = 'member' | 'leadership' | 'editor' | 'admin';
 export type OpsAccess = OpsRole | 'none';
 
+// A member's job function, for filtering the Evaluation page. Separate from
+// OpsRole, which is their Audio Hub access level, not what they do.
+export type OpsTitle = 'sound_designer' | 'audio_engineer' | 'leadership' | 'story_producer';
+export const OPS_TITLES: OpsTitle[] = ['sound_designer', 'audio_engineer', 'leadership', 'story_producer'];
+export const OPS_TITLE_LABEL: Record<OpsTitle, string> = {
+  sound_designer: 'Sound Designer', audio_engineer: 'Audio Engineer', leadership: 'Leadership', story_producer: 'Story Producer',
+};
+
 // operationsMembers/{lowercased email}. Admin-managed; see firestore.rules.
 export interface OpsMember {
   id: string; // = email
   email: string;
   name?: string;
   role: OpsRole;
+  title?: OpsTitle;
   active: boolean;
   updatedAt?: string;
   updatedBy?: string;

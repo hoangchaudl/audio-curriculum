@@ -189,6 +189,8 @@ describe('operations: admins', () => {
     await assertFails(setDoc(doc(a, 'operationsMembers/Trainee@story.co'), { ...ok, email: 'Trainee@story.co' }));
     await assertFails(setDoc(doc(a, `operationsMembers/${email}`), { ...ok, active: 'yes' }));
     await assertFails(setDoc(doc(a, `operationsMembers/${email}`), { ...ok, curriculumRole: 'admin' }));
+    await assertFails(setDoc(doc(a, `operationsMembers/${email}`), { ...ok, title: 'producer' }));
+    await assertSucceeds(setDoc(doc(a, `operationsMembers/${email}`), { ...ok, title: 'story_producer' }));
   });
 });
 

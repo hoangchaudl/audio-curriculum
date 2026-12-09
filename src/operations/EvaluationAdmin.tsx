@@ -3,7 +3,8 @@ import React, { useId, useState } from 'react';
 import { card, input, primaryBtn, sectionTitle } from '../components/assessment/ui';
 import {
   BASELINE_LABEL, BaselineId, BaselineStatus, EvalTier, HANDOFF_LABEL, HANDOFF_STANDARDS, HandoffId, HandoffStatus,
-  MASTERY_CRITERIA, OpsEvaluation, OpsMember, OpsSampleEvaluation, RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
+  MASTERY_CRITERIA, OPS_TITLES, OPS_TITLE_LABEL, OpsEvaluation, OpsMember, OpsSampleEvaluation, OpsTitle,
+  RELIABILITY_CRITERIA, RELIABILITY_LABEL, ReliabilityId, ReliabilityStatus,
   SDPF_LEVEL_LABEL, SdpfLevel, TECHNICAL_BASELINE, TIERS, TIER_GUIDE, TIER_LABEL,
   effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, emptyEvaluation, levelFromSamples, sampleStats, suggestedLevel,
 } from './model';
@@ -523,7 +524,9 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
   const samples = useOpsSampleEvaluations(true);
   const [openEmail, setOpenEmail] = useState('');
   const [editing, setEditing] = useState(''); // email whose overall evaluation is being edited
-  const active = members.items.filter(m => m.active);
+  const [titleFilter, setTitleFilter] = useState<OpsTitle | ''>('');
+  const allActive = members.items.filter(m => m.active);
+  const active = titleFilter ? allActive.filter(m => m.title === titleFilter) : allActive;
   const autoOf = (email: string) => levelFromSamples(samples.items.filter(s => s.email === email));
   const evalOf = (email: string) => evaluations.items.find(e => e.email === email);
   const levelOf = (email: string) => evalOf(email)?.level || autoOf(email);
@@ -538,6 +541,21 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
         <p className="text-sm text-gray-600">{t('Rate each Audio Hub member against the Sound Designer Proficiency Framework (SDPF). Visible to leadership, admins and the audio engineer evaluators only - members never see this page.')}</p>
       </header>
       {(members.error || evaluations.error) && <Banner tone="error">{t(members.error || evaluations.error || '')}</Banner>}
+      {members.loaded && allActive.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-bold text-gray-600">{t('Filter by title:')}</span>
+          <button type="button" onClick={() => setTitleFilter('')}
+            className={`text-xs font-bold rounded-full px-3 py-1 ${!titleFilter ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600'}`}>
+            {t('All')} ({allActive.length})
+          </button>
+          {OPS_TITLES.map(ti => (
+            <button key={ti} type="button" onClick={() => setTitleFilter(ti)}
+              className={`text-xs font-bold rounded-full px-3 py-1 ${titleFilter === ti ? 'bg-navy text-white' : 'bg-gray-100 text-gray-600'}`}>
+              {t(OPS_TITLE_LABEL[ti])} ({allActive.filter(m => m.title === ti).length})
+            </button>
+          ))}
+        </div>
+      )}
       {members.loaded && evaluations.loaded && distribution.length > 0 && (
         <div className={`${card} flex flex-wrap items-center gap-2 text-sm`}>
           <span className="font-bold text-gray-800">{t('Levels across {count} active members:', { count: active.length })}</span>
@@ -549,7 +567,7 @@ export const EvaluationPage: React.FC<{ uid: string; canEdit: boolean }> = ({ ui
       )}
       <section className={card}>
         {!members.loaded || !evaluations.loaded ? <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>
-          : active.length === 0 ? <p className="text-sm text-gray-600">{t('No active members yet.')}</p>
+          : active.length === 0 ? <p className="text-sm text-gray-600">{t(titleFilter ? 'No active members with this title.' : 'No active members yet.')}</p>
           : (
           <ul className="divide-y divide-gray-100">
             {active.map(m => {
