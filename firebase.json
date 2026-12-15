@@ -30,6 +30,14 @@
       {
         "source": "**/*.html",
         "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/audiohub{,/**}",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
       }
     ]
   }
