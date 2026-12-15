@@ -63,16 +63,16 @@ describe('configurable naming', () => {
     expect(parseRoute('#/naming')).toEqual({ page: 'naming' });
     expect(parseRoute('#/new/naming')).toEqual({ page: 'new', type: 'naming' });
   });
-  it('shows only published titles assigned to the signed-in email', () => {
-    const items: OpsContent[] = [title, { ...title, id: 'other', title: 'Other title', assignees: 'other@story.co' }, { ...title, id: 'draft', title: 'Draft title', status: 'draft' }];
-    const html = renderToStaticMarkup(<NamingBuilder email="MEMBER@story.co" access="member" content={content(items)} />);
-    expect(html).toContain(title.title);
-    expect(html).not.toContain('Other title');
-    expect(html).not.toContain('Draft title');
+  it('builds filenames from Title Catalog entries without assignments', () => {
+    const catalog = [{ code: 'REME', name: 'Regressed', partner: 'Audible', ratio: 'Vr', languages: ['ja', 'en'] }];
+    const html = renderToStaticMarkup(<NamingBuilder email="chau@story.co" catalog={catalog} />);
+    expect(html).toContain('REME · Regressed (Audible)');
+    expect(html).toContain('<option>en</option>');
+    expect(html).not.toContain('<option>ja</option>');
+    expect(html).toContain('chau');
     expect(html).not.toContain('Manage title assignments');
     expect(html).not.toContain('Copy filename');
-    const empty = renderToStaticMarkup(<NamingBuilder email="unassigned@story.co" access="member" content={content(items)} />);
-    expect(empty).toContain('No titles are assigned');
+    expect(renderToStaticMarkup(<NamingBuilder email="chau@story.co" catalog={[]} />)).toContain('No titles loaded');
   });
 });
 
@@ -92,9 +92,7 @@ describe('Vietnamese interface', () => {
     expect(home).toMatch(/Chào buổi (sáng|chiều|tối)/);
     expect(home).toContain('Liên kết nhanh');
     expect(home).toContain('6 mục');
-    const naming = renderToStaticMarkup(<LanguageProvider><NamingBuilder email="member@story.co" access="member" content={content([title])} /></LanguageProvider>);
-    expect(naming).toContain('Tựa phim phụ trách');
-    expect(naming).toContain(title.title);
-    expect(naming).toContain('{title}_EP{episode}_{version}.{extension}');
+    const naming = renderToStaticMarkup(<LanguageProvider><NamingBuilder email="chau@story.co" catalog={[]} /></LanguageProvider>);
+    expect(naming).toContain('Tạo tên file');
   });
 });
