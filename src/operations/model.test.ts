@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { catalogTitle } from './titleCatalog';
+import { buildAuFilename, productOf } from './model';
 import {
   canEvaluate, canGiveProducerFeedback, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, producerEntryValid, sampleStats,
   Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
@@ -200,5 +202,47 @@ describe('canGiveProducerFeedback', () => {
     expect(canGiveProducerFeedback('leadership')).toBe(true);
     expect(canGiveProducerFeedback('sound_designer')).toBe(false);
     expect(canGiveProducerFeedback(undefined)).toBe(false);
+  });
+});
+
+describe('title catalog', () => {
+  it('looks up a title by code in the given list', () => {
+    const list = [{ code: 'REME', name: 'x', partner: 'p', ratio: 'Vr', languages: ['ja', 'en'] }];
+    expect(catalogTitle('REME', list)?.languages).toEqual(['ja', 'en']);
+    expect(catalogTitle('nope', list)).toBeUndefined();
+    expect(catalogTitle('REME')).toBeUndefined();
+  });
+});
+
+describe('AU file names', () => {
+  const ok = { product: 'Ep31', story: 'PAMA', lang: '', mix: false, version: '6', note: '', signature: 'chau' };
+  it('follows the AU spec examples', () => {
+    expect(buildAuFilename(ok).name).toBe('Ep31_PAMA_AU_v6_chau');
+    expect(buildAuFilename({ ...ok, mix: true, version: '7' }).name).toBe('Ep31_PAMA_AU_MIX_v7_chau');
+    expect(buildAuFilename({ ...ok, product: 'Ep5-ExA1', lang: 'en', note: 'skyfix', signature: 'nguyen-van-a' }).name).toBe('Ep5-ExA1_PAMA_en_AU_v6_skyfix_nguyen-van-a');
+  });
+  it('rejects names the exporter would not recognise', () => {
+    ['EP31', 'Ep 31', 'PAMA', '', 'Sn1', 'Sna1', 'Sn-A1', 'ExA1', 'Ep5-Ex', 'Ep5-ExA', 'Ep009', 'SnA03', 'Ep5-SnA1', 'Ep1z', 'Ep1-Z'].forEach(product => expect(buildAuFilename({ ...ok, product }).name).toBeNull());
+    ['Ep31', 'EpS5', 'Ep5-Ex1', 'Ep5-ExA1', 'SnA1', 'SnB1-b', 'Ep1-z', 'Dm1', 'DmF1'].forEach(product => expect(buildAuFilename({ ...ok, product }).name).toContain(product + '_PAMA'));
+    ['EN', 'es2', 'en-ja'].forEach(lang => expect(buildAuFilename({ ...ok, lang }).name).toBeNull());
+    expect(buildAuFilename({ ...ok, lang: 'es-MX' }).name).toBe('Ep31_PAMA_es-MX_AU_v6_chau');
+    ['v2', 'p12', 'p2-10', 'final', 'new'].forEach(note => expect(buildAuFilename({ ...ok, note }).name).toBeNull());
+    expect(buildAuFilename({ ...ok, note: 'skyfix-from-v1' }).name).not.toBeNull();
+    ['Chau', 'nguyen.van.a', 'châu', ''].forEach(signature => expect(buildAuFilename({ ...ok, signature }).name).toBeNull());
+    ['06', 'v6', '6.1', '0', ''].forEach(version => expect(buildAuFilename({ ...ok, version }).name).toBeNull());
+    expect(buildAuFilename({ ...ok, story: 'Pama' }).name).toBeNull();
+    expect(buildAuFilename({ ...ok, note: 'châu' }).name).toBeNull();
+    expect(buildAuFilename({ ...ok, note: 'x'.repeat(21) }).name).toBeNull();
+  });
+});
+
+describe('product builder', () => {
+  const base = { type: 'Ep' as const, episode: '', kind: '', order: '36', variant: '' };
+  it('assembles the product block like the exporter destination screen', () => {
+    expect(productOf(base)).toBe('Ep36');
+    expect(productOf({ ...base, kind: 'S', order: '5' })).toBe('EpS5');
+    expect(productOf({ ...base, type: 'Ex', episode: '5', kind: 'A', order: '1' })).toBe('Ep5-ExA1');
+    expect(productOf({ ...base, type: 'Sn', kind: 'B', order: '1', variant: 'b' })).toBe('SnB1-b');
+    expect(productOf({ ...base, variant: 'z' })).toBe('Ep36-z');
   });
 });

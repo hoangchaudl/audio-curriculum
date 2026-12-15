@@ -5,6 +5,7 @@ import { CHECKLIST_KINDS, ContentType, Draft, OpsAccess, RESOURCE_KINDS, Route, 
 import { createDraft, friendlyError, saveContent } from './data';
 import { MarkdownEditor } from '../components/assessment/MarkdownEditor';
 import { Banner, ContentState, StatusBadge } from './pages';
+import { catalogTitle, useTitleCatalog } from './titleCatalog';
 
 const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => {
   const t = useT();
@@ -22,6 +23,7 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
   const existing = route.page === 'edit' ? content.items.find(c => c.id === route.id) : undefined;
   const type: ContentType | undefined = route.page === 'new' ? route.type : existing?.type;
   const [d, setD] = useState<Draft>(() => draftOf(existing));
+  const catalog = useTitleCatalog();
   const [seeded, setSeeded] = useState(!!existing || route.page === 'new');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,9 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
           </label>
         )}
         {type === 'naming' && <>
+          <Field label={t("Title Catalog entry")} hint={t("Fills the title code from the Title Catalog sheet.")}><select className={input} value={catalogTitle(d.namingCode, catalog)?.code ?? ''} onChange={e => { const c = catalogTitle(e.target.value, catalog); if (c) { set('namingCode', c.code); if (!d.title.trim()) set('title', c.name); } }}>
+            <option value="">{t("Choose…")}</option>{catalog.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name} ({c.partner})</option>)}
+          </select></Field>
           <Field label={t("Title code")} hint={t("The value substituted for {title} in the filename.")}><input maxLength={100} required value={d.namingCode ?? ''} onChange={e => set('namingCode', e.target.value)} className={input} /></Field>
           <Field label={t("Filename pattern")} hint={t("Use placeholders like {title}, {episode}, {version}, {character} or {extension}. Include any punctuation and file extension in your pattern.")}><input maxLength={200} required placeholder="{title}_EP{episode}_{version}.{extension}" value={d.namingPattern ?? ''} onChange={e => set('namingPattern', e.target.value)} className={`${input} font-mono`} /></Field>
           <Field label={t("Assigned team members")} hint={t("One account email per line. Assignments are visible to the Operations team; they do not grant site access.")}><textarea maxLength={5000} required rows={4} value={d.assignees ?? ''} onChange={e => set('assignees', e.target.value)} className={input} /></Field>

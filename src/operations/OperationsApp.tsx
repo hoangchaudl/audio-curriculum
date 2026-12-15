@@ -381,7 +381,7 @@ export const OperationsApp: React.FC = () => {
 
   const editor = canEdit(access);
   const page = (() => {
-    if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} access={access} content={content} />;
+    if (route.page === 'naming') return <NamingBuilder key={uid} email={session.email} />;
     if (route.page === 'access') return access === 'admin' ? <AccessPage uid={uid!} selfEmail={session.email} /> : <p>{t("Only Audio Hub admins manage access.")}</p>;
     if (route.page === 'evaluation') {
       // Evaluators get the full SDPF skill matrix; a Story Producer/Leadership

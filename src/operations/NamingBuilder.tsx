@@ -1,40 +1,66 @@
 import { useT } from './language';
 import React, { useState } from 'react';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { OpsAccess, assignedEmails, buildFilename, canEdit, namingTokens } from './model';
-import { Banner, ContentState } from './pages';
+import { ProductParts, ProductType, auSignature, buildAuFilename, productOf } from './model';
+import { Banner } from './pages';
+import { CatalogTitle, useTitleCatalog } from './titleCatalog';
 
-export const NamingBuilder: React.FC<{ email: string; access: OpsAccess; content: ContentState }> = ({ email, access, content }) => {
+const lbl = 'block text-sm font-bold text-gray-700';
+const TYPES: [ProductType, string][] = [['Ep', 'Episode'], ['Ex', 'Extra'], ['Sn', 'Single'], ['Dm', 'Demo']];
+const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), LOWER = UPPER.map(c => c.toLowerCase());
+
+export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }> = ({ email, catalog }) => {
   const t = useT();
-  const [selected, setSelected] = useState('');
-  const [values, setValues] = useState<Record<string, string>>({});
+  const live = useTitleCatalog();
+  const titles = catalog ?? live;
+  const [code, setCode] = useState('');
+  const [f, setF] = useState({ lang: '', mix: false, version: '', note: '' });
+  const [p, setP] = useState<ProductParts>({ type: 'Ep', episode: '', kind: '', order: '', variant: '' });
   const [notice, setNotice] = useState('');
-  const titles = content.items.filter(c => c.type === 'naming' && c.status === 'published' && assignedEmails(c.assignees ?? '').includes(email.toLowerCase()));
-  const title = titles.find(c => c.id === selected) ?? titles[0];
-  const pattern = title?.namingPattern ?? '';
-  const tokens = namingTokens(pattern).filter(k => k !== 'title');
-  const filename = title ? buildFilename(pattern, { ...values, title: title.namingCode ?? '' }) : null;
+  const title = titles.find(c => c.code === code) ?? titles[0];
+  const set = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setNotice(''); };
+  const setProd = (x: Partial<ProductParts>) => { setP({ ...p, ...x }); setNotice(''); };
+  const product = productOf(p);
+  const signature = auSignature(email); // from the signed-in email: chau@story.co → chau
+  const { name, errors } = buildAuFilename({ ...f, product, story: title?.code ?? '', signature });
+  // The first catalog language is the original; the file name only carries a language when it differs.
+  const langs = title?.languages.slice(1) ?? [];
   return <div className="space-y-5">
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
-      <p className="text-sm text-gray-600">{t("Build a filename using the published pattern for a title assigned to you.")}</p></header>
-    {canEdit(access) && <a href="#/titles" className={secondaryBtn}>{t("Manage title assignments")}</a>}
-    {content.error ? <Banner tone="error">{t(content.error)}</Banner> : !content.loaded ? <p role="status">{t("Loading…")}</p> : !titles.length ?
-      <Banner>{t("No titles are assigned to your email yet. Ask an admin to publish a title assignment with your email and its naming pattern.")}</Banner> : <section className={`${card} space-y-4`}>
-      <label className="block text-sm font-bold text-gray-700">{t("Assigned title")}<select className={`${input} mt-1`} value={title?.id ?? ''} onChange={e => { setSelected(e.target.value); setValues({}); setNotice(''); }}>
-          {titles.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-        </select>
-      </label>
-      <p className="font-mono text-sm text-gray-600 break-all">{pattern}</p>
-      <div className="grid sm:grid-cols-2 gap-4">{tokens.map(key => <label key={key} className="block text-sm font-bold text-gray-700">{key}
-        <input className={`${input} mt-1`} maxLength={100} value={values[key] ?? ''} onChange={e => { setValues({ ...values, [key]: e.target.value }); setNotice(''); }} />
-      </label>)}</div>
-      {filename ? <>
-        <label className="block text-sm font-bold text-gray-700">{t("Filename preview")}<input readOnly value={filename} className={`${input} mt-1 font-mono`} /></label>
+      <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
+    {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}</Banner> : <section className={`${card} space-y-4`}>
+      <p className="font-mono text-sm text-gray-600 break-all">{'<Product>_<Story>[_<Lang>]_AU[_MIX]_v<N>[_<Note>]_<Signature>'}</p>
+      <div className="space-y-2">
+        <div className="text-sm font-bold text-gray-700">{t("Type")}</div>
+        <div className="flex flex-wrap gap-2" role="group">{TYPES.map(([v, label]) => <button key={v} type="button" aria-pressed={p.type === v}
+          className={p.type === v ? primaryBtn : secondaryBtn} onClick={() => setProd({ type: v, kind: v === 'Sn' && !p.kind ? 'A' : p.kind })}>{t(label)}</button>)}</div>
+        <div className="grid sm:grid-cols-4 gap-4">
+          <label className={lbl}>{t("Episode")}<input type="number" min={1} disabled={p.type !== 'Ex'} className={`${input} mt-1`} value={p.type === 'Ex' ? p.episode : ''} onChange={e => setProd({ episode: e.target.value })} /></label>
+          <label className={lbl}>{t("Kind")}<select className={`${input} mt-1`} value={p.kind} onChange={e => setProd({ kind: e.target.value })}>
+            {p.type !== 'Sn' && <option value="">—</option>}{UPPER.map(c => <option key={c}>{c}</option>)}</select></label>
+          <label className={lbl}>{t("Order")}<input type="number" min={1} className={`${input} mt-1`} value={p.order} onChange={e => setProd({ order: e.target.value })} /></label>
+          <label className={lbl}>{t("Variant")}<select className={`${input} mt-1`} value={p.variant} onChange={e => setProd({ variant: e.target.value })}>
+            <option value="">—</option>{LOWER.map(c => <option key={c}>{c}</option>)}</select></label>
+        </div>
+        <p className="text-sm text-gray-600">{t("Product")}: <span className="font-mono">{product}</span></p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <label className={lbl}>{t("Story")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
+          {titles.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name} ({c.partner})</option>)}</select></label>
+        <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={f.lang} onChange={e => set({ lang: e.target.value })}>
+          <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>{langs.map(l => <option key={l}>{l}</option>)}</select></label>
+        <label className={lbl}>{t("Version")}<input className={`${input} mt-1`} inputMode="numeric" placeholder="6" value={f.version} onChange={e => set({ version: e.target.value.trim() })} /></label>
+        <label className={lbl}>{t("Note (optional)")}<input className={`${input} mt-1`} maxLength={20} placeholder="skyfix" value={f.note} onChange={e => set({ note: e.target.value.trim() })} /></label>
+      </div>
+      <p className="text-sm text-gray-600">{t("Signature")}: <span className="font-mono">{signature}</span></p>
+      <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" className="accent-brand" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t("Mastered mix (MIX)")}</label>
+      {name ? <>
+        <label className={lbl}>{t("Filename preview")}<input readOnly value={name} className={`${input} mt-1 font-mono`} /></label>
         <button className={primaryBtn} onClick={async () => {
-          try { await navigator.clipboard.writeText(filename); setNotice(t('Copied.')); }
+          try { await navigator.clipboard.writeText(name); setNotice(t('Copied.')); }
           catch { setNotice(t('Could not copy. Select the preview and copy it manually.')); }
         }}>{t("Copy filename")}</button>
-      </> : <p className="text-sm text-gray-600">{t("Fill in every field using filename-safe characters. Slashes, reserved characters and trailing dots are not allowed.")}</p>}
+      </> : <ul className="text-sm text-gray-600 list-disc pl-5">{errors.map(e => <li key={e}>{t(e)}</li>)}</ul>}
       {notice && <Banner>{t(notice)}</Banner>}
     </section>}
   </div>;
