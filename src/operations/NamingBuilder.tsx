@@ -9,17 +9,21 @@ const lbl = 'block text-sm font-bold text-gray-700';
 const TYPES: [ProductType, string][] = [['Ep', 'Episode'], ['Ex', 'Extra'], ['Sn', 'Single'], ['Dm', 'Demo']];
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), LOWER = UPPER.map(c => c.toLowerCase());
 
+const EMPTY_F = { lang: '', mix: false, version: '', note: '' };
+const EMPTY_P: ProductParts = { type: 'Ep', episode: '', kind: '', order: '', variant: '' };
+
 export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }> = ({ email, catalog }) => {
   const t = useT();
   const live = useTitleCatalog();
   const titles = catalog ?? live;
   const [code, setCode] = useState('');
-  const [f, setF] = useState({ lang: '', mix: false, version: '', note: '' });
-  const [p, setP] = useState<ProductParts>({ type: 'Ep', episode: '', kind: '', order: '', variant: '' });
+  const [f, setF] = useState(EMPTY_F);
+  const [p, setP] = useState<ProductParts>(EMPTY_P);
   const [notice, setNotice] = useState('');
   const title = titles.find(c => c.code === code) ?? titles[0];
   const set = (p: Partial<typeof f>) => { setF({ ...f, ...p }); setNotice(''); };
   const setProd = (x: Partial<ProductParts>) => { setP({ ...p, ...x }); setNotice(''); };
+  const clear = () => { setCode(''); setF(EMPTY_F); setP(EMPTY_P); setNotice(''); };
   const product = productOf(p);
   const signature = auSignature(email); // from the signed-in email: chau@story.co → chau
   const { name, errors } = buildAuFilename({ ...f, product, story: title?.code ?? '', signature });
@@ -29,7 +33,16 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
       <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
     {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}</Banner> : <section className={`${card} space-y-4`}>
-      <p className="font-mono text-sm text-gray-600 break-all">{'<Product>_<Story>[_<Lang>]_AU[_MIX]_v<N>[_<Note>]_<Signature>'}</p>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
+        {([
+          [t("Product"), p.order ? product : '', false], [t("Story"), title.code, false], [t("Language"), f.lang, true], ['AU', 'AU', false],
+          ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true], [t("Signature"), signature, false],
+        ] as [string, string, boolean][]).map(([label, value, optional], i) => <React.Fragment key={i}>
+          {i > 0 && <span className="text-gray-300">_</span>}
+          <span className={`rounded-md border px-2 py-1 ${value ? 'border-transparent bg-brand/10 font-bold text-gray-900' : optional ? 'border-dashed border-gray-300 text-gray-400' : 'border-transparent bg-gray-100 text-gray-500'}`}
+            title={optional ? t("Optional") : undefined}>{value || (optional ? `[${label}]` : label)}</span>
+        </React.Fragment>)}
+      </div>
       <div className="space-y-2">
         <div className="text-sm font-bold text-gray-700">{t("Type")}</div>
         <div className="flex flex-wrap gap-2" role="group">{TYPES.map(([v, label]) => <button key={v} type="button" aria-pressed={p.type === v}
@@ -61,6 +74,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
           catch { setNotice(t('Could not copy. Select the preview and copy it manually.')); }
         }}>{t("Copy filename")}</button>
       </> : <ul className="text-sm text-gray-600 list-disc pl-5">{errors.map(e => <li key={e}>{t(e)}</li>)}</ul>}
+      <button type="button" className={secondaryBtn} onClick={clear}>{t("Clear")}</button>
       {notice && <Banner>{t(notice)}</Banner>}
     </section>}
   </div>;
