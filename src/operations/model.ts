@@ -512,16 +512,20 @@ export type ProductType = 'Ep' | 'Ex' | 'Sn' | 'Dm'; // Ex = Extra of an episode
 export interface ProductParts { type: ProductType; episode: string; kind: string; order: string; variant: string }
 export const productOf = (p: ProductParts) =>
   (p.type === 'Ex' ? `Ep${p.episode}-Ex` : p.type) + p.kind + p.order + (p.variant ? `-${p.variant}` : '');
-export interface AuInput { product: string; story: string; lang: string; mix: boolean; version: string; note: string; signature: string }
+export const STEMS = ['DX', 'MX', 'FX', 'ME'] as const; // dialogue, music, effects, music + effects (M&E)
+// With stem set: <Product>_<Title>[_lang]_<Stem>_<signature>, no AU, MIX or version (stems ship once the episode is final).
+export interface AuInput { product: string; story: string; lang: string; mix: boolean; version: string; note: string; signature: string; stem?: string }
 export const auSignature = (email: string) => email.split('@')[0].toLowerCase().replace(/\./g, '-');
 export function buildAuFilename(i: AuInput): { name: string | null; errors: string[] } {
   const sig = i.signature, errors: string[] = [];
   if (!PRODUCT.test(i.product)) errors.push('Product must look like Ep31, Ep5-ExA1, SnA1 or Ep1-z (Sn needs a Kind letter; no leading zeros).');
   if (!/^[A-Z]{4}$/.test(i.story)) errors.push('Story code must be 4 capital letters.');
   if (i.lang && !/^[a-z]{2}(-[A-Z]{2}|-\d{3})?$/.test(i.lang)) errors.push('Language must be lowercase like en or es-MX.');
-  if (!/^[1-9]\d*$/.test(i.version)) errors.push('Version is a whole number without leading zeros, for example 6.');
-  if (i.note && (!/^[A-Za-z0-9-]{1,20}$/.test(i.note) || /^(v\d+|p\d+(-\d+)?|final|new)$/i.test(i.note))) errors.push('Note: Latin letters, digits and - only, up to 20 characters, and not like a version (v2), a range (p12) or final/new.');
+  if (i.stem && !(STEMS as readonly string[]).includes(i.stem)) errors.push('Stem must be DX, MX, FX or ME.');
+  if (!i.stem && !/^[1-9]\d*$/.test(i.version)) errors.push('Version is a whole number without leading zeros, for example 6.');
+  if (!i.stem && i.note && (!/^[A-Za-z0-9-]{1,20}$/.test(i.note) || /^(v\d+|p\d+(-\d+)?|final|new)$/i.test(i.note))) errors.push('Note: Latin letters, digits and - only, up to 20 characters, and not like a version (v2), a range (p12) or final/new.');
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(sig)) errors.push('Signature is lowercase letters and digits, joined by - (for example nguyen-van-a).');
   if (errors.length) return { name: null, errors };
+  if (i.stem) return { name: [i.product, i.story, i.lang, i.stem, sig].filter(Boolean).join('_'), errors };
   return { name: [i.product, i.story, i.lang, 'AU', i.mix ? 'MIX' : '', `v${i.version}`, i.note, sig].filter(Boolean).join('_'), errors };
 }
