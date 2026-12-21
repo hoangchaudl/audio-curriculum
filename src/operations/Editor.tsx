@@ -23,7 +23,7 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
   const existing = route.page === 'edit' ? content.items.find(c => c.id === route.id) : undefined;
   const type: ContentType | undefined = route.page === 'new' ? route.type : existing?.type;
   const [d, setD] = useState<Draft>(() => draftOf(existing));
-  const catalog = useTitleCatalog();
+  const catalog = useTitleCatalog().titles;
   const [seeded, setSeeded] = useState(!!existing || route.page === 'new');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
