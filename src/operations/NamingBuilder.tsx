@@ -15,7 +15,7 @@ const EMPTY_P: ProductParts = { type: 'Ep', episode: '', kind: '', order: '', va
 export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }> = ({ email, catalog }) => {
   const t = useT();
   const live = useTitleCatalog();
-  const titles = catalog ?? live;
+  const titles = catalog ?? live.titles;
   const [code, setCode] = useState('');
   const [f, setF] = useState(EMPTY_F);
   const [p, setP] = useState<ProductParts>(EMPTY_P);
@@ -36,7 +36,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
   return <div className="space-y-5">
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
       <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
-    {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}</Banner> : <section className={`${card} space-y-4`}>
+    {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}{!catalog && live.problem && <span className="block font-mono text-xs mt-1">{live.problem}</span>}</Banner> : <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
         {([
           [t("Product"), p.order ? product : '', false], [t("Story"), title.code, false], [t("Language"), lang, !audible],
