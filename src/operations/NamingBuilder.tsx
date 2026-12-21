@@ -1,7 +1,7 @@
 import { useT } from './language';
 import React, { useState } from 'react';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ProductParts, ProductType, auSignature, buildAuFilename, productOf } from './model';
+import { ProductParts, ProductType, STEMS, auSignature, buildAuFilename, productOf } from './model';
 import { Banner } from './pages';
 import { CatalogTitle, useTitleCatalog } from './titleCatalog';
 
@@ -9,7 +9,7 @@ const lbl = 'block text-sm font-bold text-gray-700';
 const TYPES: [ProductType, string][] = [['Ep', 'Episode'], ['Ex', 'Extra'], ['Sn', 'Single'], ['Dm', 'Demo']];
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), LOWER = UPPER.map(c => c.toLowerCase());
 
-const EMPTY_F = { lang: '', mix: false, version: '', note: '' };
+const EMPTY_F = { lang: '', mix: false, version: '', note: '', stem: '' };
 const EMPTY_P: ProductParts = { type: 'Ep', episode: '', kind: '', order: '', variant: '' };
 
 export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }> = ({ email, catalog }) => {
@@ -26,17 +26,22 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
   const clear = () => { setCode(''); setF(EMPTY_F); setP(EMPTY_P); setNotice(''); };
   const product = productOf(p);
   const signature = auSignature(email); // from the signed-in email: chau@story.co → chau
-  const { name, errors } = buildAuFilename({ ...f, product, story: title?.code ?? '', signature });
-  // The first catalog language is the original; the file name only carries a language when it differs.
-  const langs = title?.languages.slice(1) ?? [];
+  // The first catalog language is the original. Webtoon names carry a language only when it differs;
+  // Audible names always carry one, so the original is offered and picked by default.
+  const audible = /audible/i.test(title?.partner ?? '');
+  const langs = (audible ? title?.languages : title?.languages.slice(1)) ?? [];
+  const lang = audible ? f.lang || langs[0] || '' : f.lang;
+  const stem = f.stem;
+  const { name, errors } = buildAuFilename({ ...f, lang, product, story: title?.code ?? '', signature });
   return <div className="space-y-5">
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
       <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
     {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}</Banner> : <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
         {([
-          [t("Product"), p.order ? product : '', false], [t("Story"), title.code, false], [t("Language"), f.lang, true], ['AU', 'AU', false],
-          ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true], [t("Signature"), signature, false],
+          [t("Product"), p.order ? product : '', false], [t("Story"), title.code, false], [t("Language"), lang, !audible],
+          ...(stem ? [[t("Stem"), stem, false]] : [['AU', 'AU', false], ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true]]),
+          [t("Signature"), signature, false],
         ] as [string, string, boolean][]).map(([label, value, optional], i) => <React.Fragment key={i}>
           {i > 0 && <span className="text-gray-300">_</span>}
           <span className={`rounded-md border px-2 py-1 ${value ? 'border-transparent bg-brand/10 font-bold text-gray-900' : optional ? 'border-dashed border-gray-300 text-gray-400' : 'border-transparent bg-gray-100 text-gray-500'}`}
@@ -57,16 +62,24 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
         </div>
         <p className="text-sm text-gray-600">{t("Product")}: <span className="font-mono">{product}</span></p>
       </div>
+      <div className="space-y-2">
+        <div className="text-sm font-bold text-gray-700">{t("File")}</div>
+        <div className="flex flex-wrap gap-2" role="group">{['', ...STEMS].map(v => <button key={v} type="button" aria-pressed={stem === v}
+          className={stem === v ? primaryBtn : secondaryBtn} onClick={() => set({ stem: v })}>{v ? `${t("Stem")} ${v}` : t("AU file")}</button>)}</div>
+        {stem && <p className="text-sm text-gray-600">{t("Stems are exported once the episode is final: no AU, MIX or version. Re-exporting overwrites the same name.")}</p>}
+      </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <label className={lbl}>{t("Story")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
           {titles.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name} ({c.partner})</option>)}</select></label>
-        <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={f.lang} onChange={e => set({ lang: e.target.value })}>
-          <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>{langs.map(l => <option key={l}>{l}</option>)}</select></label>
-        <label className={lbl}>{t("Version")}<input className={`${input} mt-1`} inputMode="numeric" placeholder="6" value={f.version} onChange={e => set({ version: e.target.value.trim() })} /></label>
-        <label className={lbl}>{t("Note (optional)")}<input className={`${input} mt-1`} maxLength={20} placeholder="skyfix" value={f.note} onChange={e => set({ note: e.target.value.trim() })} /></label>
+        <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={lang} onChange={e => set({ lang: e.target.value })}>
+          {!audible && <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>}{langs.map(l => <option key={l}>{l}</option>)}</select></label>
+        {!stem && <>
+          <label className={lbl}>{t("Version")}<input className={`${input} mt-1`} inputMode="numeric" placeholder="6" value={f.version} onChange={e => set({ version: e.target.value.trim() })} /></label>
+          <label className={lbl}>{t("Note (optional)")}<input className={`${input} mt-1`} maxLength={20} placeholder="skyfix" value={f.note} onChange={e => set({ note: e.target.value.trim() })} /></label>
+        </>}
       </div>
       <p className="text-sm text-gray-600">{t("Signature")}: <span className="font-mono">{signature}</span></p>
-      <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" className="accent-brand" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t("Mastered mix (MIX)")}</label>
+      {!stem && <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" className="accent-brand" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t("Mastered mix (MIX)")}</label>}
       {name ? <>
         <label className={lbl}>{t("Filename preview")}<input readOnly value={name} className={`${input} mt-1 font-mono`} /></label>
         <button className={primaryBtn} onClick={async () => {

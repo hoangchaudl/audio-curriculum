@@ -221,6 +221,11 @@ describe('AU file names', () => {
     expect(buildAuFilename({ ...ok, mix: true, version: '7' }).name).toBe('Ep31_PAMA_AU_MIX_v7_chau');
     expect(buildAuFilename({ ...ok, product: 'Ep5-ExA1', lang: 'en', note: 'skyfix', signature: 'nguyen-van-a' }).name).toBe('Ep5-ExA1_PAMA_en_AU_v6_skyfix_nguyen-van-a');
   });
+  it('builds stem names without AU, MIX or version', () => {
+    expect(buildAuFilename({ ...ok, story: 'DADE', lang: 'ja', stem: 'DX', mix: true, version: '', note: 'x' }).name).toBe('Ep31_DADE_ja_DX_chau');
+    expect(buildAuFilename({ ...ok, story: 'SOLE', stem: 'ME' }).name).toBe('Ep31_SOLE_ME_chau');
+    ['dx', 'D', 'Dialogue'].forEach(stem => expect(buildAuFilename({ ...ok, stem }).name).toBeNull());
+  });
   it('rejects names the exporter would not recognise', () => {
     ['EP31', 'Ep 31', 'PAMA', '', 'Sn1', 'Sna1', 'Sn-A1', 'ExA1', 'Ep5-Ex', 'Ep5-ExA', 'Ep009', 'SnA03', 'Ep5-SnA1', 'Ep1z', 'Ep1-Z'].forEach(product => expect(buildAuFilename({ ...ok, product }).name).toBeNull());
     ['Ep31', 'EpS5', 'Ep5-Ex1', 'Ep5-ExA1', 'SnA1', 'SnB1-b', 'Ep1-z', 'Dm1', 'DmF1'].forEach(product => expect(buildAuFilename({ ...ok, product }).name).toContain(product + '_PAMA'));

@@ -67,8 +67,14 @@ describe('configurable naming', () => {
     const catalog = [{ code: 'REME', name: 'Regressed', partner: 'Audible', ratio: 'Vr', languages: ['ja', 'en'] }];
     const html = renderToStaticMarkup(<NamingBuilder email="chau@story.co" catalog={catalog} />);
     expect(html).toContain('REME · Regressed (Audible)');
+    // Audible always names the language, original included, and picks the original by default.
+    expect(html).toContain('<option selected="">ja</option>');
     expect(html).toContain('<option>en</option>');
-    expect(html).not.toContain('<option>ja</option>');
+    expect(html).not.toContain('Original language (omit)');
+    const webtoon = renderToStaticMarkup(<NamingBuilder email="chau@story.co" catalog={[{ ...catalog[0], code: 'SOLE', partner: 'WEBTOON', languages: ['en', 'es'] }]} />);
+    expect(webtoon).toContain('Original language (omit)');
+    expect(webtoon).not.toContain('<option>en</option>');
+    expect(html).toContain('Stem DX');
     expect(html).toContain('chau');
     expect(html).not.toContain('Manage title assignments');
     expect(html).not.toContain('Copy filename');
