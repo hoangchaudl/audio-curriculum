@@ -56,7 +56,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
           <label className={lbl}>{t("Episode")}<input type="number" min={1} disabled={p.type !== 'Ex'} className={`${input} mt-1`} value={p.type === 'Ex' ? p.episode : ''} onChange={e => setProd({ episode: e.target.value })} /></label>
           <label className={lbl}>{t("Kind")}<select className={`${input} mt-1`} value={p.kind} onChange={e => setProd({ kind: e.target.value })}>
             {p.type !== 'Sn' && <option value="">—</option>}{UPPER.map(c => <option key={c}>{c}</option>)}</select></label>
-          <label className={lbl}>{t("Order")}<input type="number" min={1} className={`${input} mt-1`} value={p.order} onChange={e => setProd({ order: e.target.value })} /></label>
+          <label className={lbl}>{t("Number")}<input type="number" min={1} className={`${input} mt-1`} value={p.order} onChange={e => setProd({ order: e.target.value })} /></label>
           <label className={lbl}>{t("Variant")}<select className={`${input} mt-1`} value={p.variant} onChange={e => setProd({ variant: e.target.value })}>
             <option value="">—</option>{LOWER.map(c => <option key={c}>{c}</option>)}</select></label>
         </div>
