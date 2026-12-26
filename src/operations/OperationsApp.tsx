@@ -7,7 +7,7 @@ import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeLeadership, canSeeSection, isProducerView, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, HIDDEN_SECTIONS, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeLeadership, canSeeSection, isProducerView, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -267,7 +267,7 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
   useEffect(() => setOpen(false), [route]);
   const links = [
     // Producers get no Home or Naming Builder either: those entries have no type.
-    ...NAV.filter(l => (l.type ? canSeeSection(access, l.type, effectiveTitle) : !isProducerView(access, effectiveTitle))),
+    ...NAV.filter(l => (l.type ? !HIDDEN_SECTIONS.includes(l.type) && canSeeSection(access, l.type, effectiveTitle) : !isProducerView(access, effectiveTitle))),
     ...(!isProducerView(access, effectiveTitle)
       ? [{ href: '#/planner', label: t('Resource Planner'), icon: <CalendarClock className="w-5 h-5" />, match: (r: Route) => r.page === 'planner' }]
       : []),

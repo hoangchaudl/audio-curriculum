@@ -326,6 +326,9 @@ export const SECTIONS: Record<ContentType, { path: string; label: string; singul
 export const isProducerView = (a: OpsAccess, title?: OpsTitle) => a === 'member' && title === 'story_producer';
 export const canSeeSection = (a: OpsAccess, type: ContentType, title?: OpsTitle) =>
   isProducerView(a, title) ? type === 'sop' : a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
+// Left out of the menu and Home for everyone. Their pages still open by URL, and the data stays
+// (the Naming Builder reads title assignments). Remove a type here to bring it back.
+export const HIDDEN_SECTIONS: ContentType[] = ['schedule', 'workshop', 'naming'];
 export const TYPE_BY_PATH = Object.fromEntries(Object.entries(SECTIONS).map(([t, s]) => [s.path, t])) as Record<string, ContentType>;
 
 // Mirrors firestore.rules opsRoleIs(): Curriculum admins administer
