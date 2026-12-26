@@ -3,7 +3,7 @@
 // first draft built from the board's naming rules and pipeline: edit before publishing.
 import type { OpsContent } from './model';
 
-export interface SopSeed { title: string; summary: string; body: string; workflows: string[] }
+export interface SopSeed { title: string; summary: string; body: string; workflows: string[]; type?: 'checklist'; category?: string; items?: string[] }
 
 export const SOP_SEEDS: SopSeed[] = [
   {
@@ -190,6 +190,78 @@ Fill in the real names and response times for your team.`,
 ];
 
 export const seedFields = (s: SopSeed): Partial<OpsContent> => ({
-  type: 'sop', title: s.title, summary: s.summary, body: s.body,
-  category: '', workflows: s.workflows, owner: '', effectiveDate: '', links: [], items: [],
+  type: s.type ?? 'sop', title: s.title, summary: s.summary, body: s.body,
+  category: s.category ?? '', workflows: s.workflows, owner: '', effectiveDate: '', links: [], items: s.items ?? [],
 });
+
+// QC checklists supplied by the audio team; "## " lines are section headings.
+export const CHECKLIST_SEEDS: SopSeed[] = [
+  {
+    type: 'checklist',
+    category: 'Handoff',
+    title: 'Audio Creative QC',
+    summary: 'Đảm bảo bản Audio Creative đáp ứng creative brief và đủ hoàn thiện để Story Producer và Client đánh giá creative direction, storytelling và overall audio experience.',
+    workflows: ['Shared'],
+    body: 'Lưu ý: Ở giai đoạn Audio Creative, dialogue được cân bằng sơ bộ để phục vụ creative review. Các công đoạn dialogue cleanup, restoration, voice processing và mastering sẽ được thực hiện ở giai đoạn Final Mix, ngoại trừ những trường hợp ảnh hưởng trực tiếp đến khả năng nghe hiểu hoặc đánh giá creative direction.',
+    items: [
+      '## Creative Alignment',
+      'Music selection, mood & tone đáp ứng creative brief đã thống nhất.',
+      'Music transitions, shifting points và dynamics phù hợp với pacing và emotional progression của video.',
+      'Các key moments và yêu cầu đặc biệt trong brief đã được xử lý đầy đủ.',
+      'Sound design đảm bảo tính nhất quán về style và sonic identity xuyên suốt video và giữa các sản phẩm cùng title (nếu applicable).',
+      'Các yêu cầu đặc biệt về voice processing, head voice và character voice design đã được xác định và ghi chú đầy đủ để bàn giao cho Audio Engineer.',
+      'Các feedback đã thống nhất từ những vòng review trước được xử lý đầy đủ (nếu có).',
+      '## Dialogue & Creative Balance',
+      'Dialogue rõ ràng, đủ để theo dõi nội dung và có perceived loudness tương đối nhất quán.',
+      'Music và SFX không gây masking, ảnh hưởng đến dialogue intelligibility ngoài chủ đích sáng tạo.',
+      'Balance giữa Dialogue, Music và SFX phù hợp với creative intention.',
+      'Không có unexpected volume jumps hoặc những âm thanh nổi bật quá mức ảnh hưởng đến trải nghiệm xem.',
+      '## Editing & Synchronization',
+      'Audio sync chính xác với picture version tương ứng.',
+      'Không có dialogue bị thiếu, trùng hoặc sử dụng sai take, ngoại trừ những trường hợp đang pending và đã được thông báo.',
+      'Các retakes đã nhận được cập nhật đầy đủ.',
+      'Các điểm edit, fades và transitions không gây gián đoạn trải nghiệm nghe ngoài chủ đích.',
+      '## Export & Playback',
+      'File naming và version chính xác theo convention của project.',
+      'File được đặt đúng folder để các department liên quan có thể truy cập.',
+      'Playback toàn bộ file sau khi export, đảm bảo không có lỗi render, mất sync, thiếu audio elements hoặc sai version.',
+    ],
+  },
+  {
+    type: 'checklist',
+    category: 'Delivery',
+    title: 'Final Mix QC',
+    summary: 'Đảm bảo sản phẩm hoàn chỉnh về creative và technical quality, đáp ứng delivery specs của project trước khi bàn giao Final Mix.',
+    workflows: ['Shared'],
+    body: '',
+    items: [
+      '## Creative Alignment & Revision',
+      'Creative direction được giữ nhất quán với phiên bản Audio Creative đã được duyệt.',
+      'Toàn bộ feedback đã thống nhất từ Story Producer và Client được xử lý đầy đủ.',
+      'Các yêu cầu đặc biệt về mixing và voice processing trong creative brief đã được thực hiện.',
+      'Các picture changes và retakes mới nhất đã được cập nhật đầy đủ.',
+      '## Dialogue Editing, Restoration & Voice Processing',
+      'Dialogue sạch, rõ ràng, tự nhiên và có perceived loudness nhất quán.',
+      'Không có dialogue bị thiếu, trùng, sử dụng sai take hoặc voice version cũ.',
+      'Không có noise, mouth clicks, plosives, excessive sibilance, distortion hoặc processing artifacts ngoài chủ đích.',
+      'Các điểm edit, fades và transitions giữa các voice lines được xử lý sạch sẽ, tự nhiên.',
+      'Head voice và các voice processing đặc biệt được xử lý đúng theo creative brief, đảm bảo người nghe có thể phân biệt với dialogue thông thường.',
+      'Character voice design được áp dụng nhất quán theo creative direction và sample đã duyệt (nếu có).',
+      '## Mix Balance & Technical Quality',
+      'Balance giữa Dialogue, Music và SFX phù hợp với creative intention đã duyệt.',
+      'Music và SFX không gây masking, ảnh hưởng đến dialogue intelligibility ngoài chủ đích sáng tạo.',
+      'Dynamics, spatial placement và ambience phù hợp với không gian, perspective và diễn biến của từng phân cảnh.',
+      'Không có clipping, clicks, pops, abrupt cuts, unexpected volume jumps hoặc những âm thanh nổi bật quá mức ngoài chủ đích.',
+      'Audio sync chính xác với latest framelock.',
+      '## Mastering & Delivery',
+      'Loudness và true peak nằm trong range quy định của delivery specs.',
+      'Đúng export format, sample rate, bit depth và channel configuration theo yêu cầu của project.',
+      'Điểm bắt đầu, kết thúc và duration của file audio khớp với delivery requirements và framelock tương ứng.',
+      'Không có audio tail, reverb tail hoặc music ending bị cắt ngoài chủ đích.',
+      '## Export & Playback',
+      'File naming và version chính xác theo convention của project.',
+      'File Final Mix được đặt đúng delivery folder để các department liên quan có thể truy cập và sử dụng đúng phiên bản.',
+      'Playback toàn bộ file sau khi export để kiểm tra sản phẩm lần cuối, đảm bảo không có lỗi render, mất sync, thiếu audio elements hoặc sai version.',
+    ],
+  },
+];

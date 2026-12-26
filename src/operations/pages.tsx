@@ -1,12 +1,12 @@
 import { useT } from './language';
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { useEffect, Suspense, lazy, useMemo, useState } from 'react';
 import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderOpen, Link2, Plus, Video, FileText } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
-  byUpdatedDesc, canEdit, checklistKey, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId,
+  byUpdatedDesc, canEdit, checklistKey, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey,
 } from './model';
-import { SOP_SEEDS, seedFields } from './sopSeeds';
+import { CHECKLIST_SEEDS, SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
 
 // The banner art pulls in three.js, so it loads only with the Home page.
@@ -223,8 +223,9 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
   const editor = canEdit(access);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState('');
-  // Starter SOP drafts from the Miro board; titles already present (any status) are skipped.
-  const missingSeeds = type === 'sop' && content.loaded ? SOP_SEEDS.filter(x => !content.items.some(c => c.type === 'sop' && c.title === x.title)) : [];
+  // Starter drafts (SOPs from the Miro board, QC checklists); titles already present (any status) are skipped.
+  const seeds = type === 'sop' ? SOP_SEEDS : type === 'checklist' ? CHECKLIST_SEEDS : [];
+  const missingSeeds = content.loaded ? seeds.filter(x => !content.items.some(c => c.type === type && c.title === x.title)) : [];
   const importSeeds = async () => {
     setImporting(true); setImportError('');
     try { for (const x of missingSeeds) await createDraft(uid, seedFields(x)); }
@@ -252,7 +253,7 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
           <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t(s.label)}</h1>
           <p className="text-sm text-gray-600">{t(s.blurb)}{type === 'schedule' ? t(' Each one opens in a new tab.') : ''}</p>
         </div>
-        {editor && missingSeeds.length > 0 && <button disabled={importing} onClick={importSeeds} className={secondaryBtn}>{importing ? 'Importing…' : `Import ${missingSeeds.length} starter SOP drafts`}</button>}
+        {editor && missingSeeds.length > 0 && <button disabled={importing} onClick={importSeeds} className={secondaryBtn}>{importing ? 'Importing…' : `Import ${missingSeeds.length} starter ${type === 'sop' ? 'SOP' : 'checklist'} drafts`}</button>}
         {editor && <a href={`#/new/${type}`} className={`${primaryBtn} inline-flex items-center gap-1.5`}><Plus className="w-4 h-4" aria-hidden="true" />{t("New ")}{t(s.singular)}</a>}
       </header>
       {importError && <p role="alert" className="text-sm font-bold text-ember">{importError}</p>}
@@ -361,12 +362,17 @@ const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
   );
 };
 
-export const DetailPage: React.FC<{ id: string; uid: string; access: OpsAccess; content: ContentState }> = ({ id, uid, access, content }) => {
+export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; access: OpsAccess; content: ContentState }> = ({ type, id, uid, access, content }) => {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const c = content.items.find(x => x.id === id);
+  const c = findItem(content.items, type, id);
+  // Show the short name in the address bar; replaceState adds no history entry and no re-route.
+  const key = c && content.loaded ? itemKey(c, content.items) : '';
+  useEffect(() => {
+    if (key) window.history.replaceState(null, '', `#/${SECTIONS[type].path}/${encodeURIComponent(key)}`);
+  }, [key, type]);
   if (!c) {
     return content.loaded || content.error ? (
       <div className="space-y-3">

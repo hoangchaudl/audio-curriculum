@@ -456,6 +456,22 @@ export const matchesFilters = (c: OpsContent, f: { q: string; category: string; 
   (!f.workflow || (c.workflows ?? []).includes(f.workflow)) &&
   (!f.status || c.status === f.status);
 
+// Readable address for an item: "Pro Tools Session Handoff Checklist" -> "pro-tools-session-handoff".
+export const slugOf = (title: string) => title.replace(/^\[audio\]/i, '').replace(/đ/gi, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/-(checklist|sop)$/, '');
+
+// The slug is used only while it names exactly one item of the type; revision
+// drafts share their original's title, so they (and duplicates) keep the id.
+export const itemKey = (c: OpsContent, items: OpsContent[]) => {
+  const slug = slugOf(c.title);
+  const unique = !c.revisionOf && !items.some(x => x.id !== c.id && !x.revisionOf && x.type === c.type && slugOf(x.title) === slug);
+  return slug && unique ? slug : c.id;
+};
+
+// Ids first, so links shared before slugs existed keep working.
+export const findItem = (items: OpsContent[], type: ContentType, key: string) =>
+  items.find(x => x.id === key) ?? items.find(x => x.type === type && itemKey(x, items) === key);
+
 // Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
 export type Route =
   | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
