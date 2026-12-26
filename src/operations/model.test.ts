@@ -3,7 +3,7 @@ import { catalogTitle } from './titleCatalog';
 import { buildAuFilename, productOf } from './model';
 import {
   canEvaluate, canGiveProducerFeedback, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, producerEntryValid, sampleStats,
-  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, findItem, itemKey, slugOf, draftFields, draftOf, matchesFilters,
+  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, canSeeSection, SECTIONS, findItem, itemKey, slugOf, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
 
@@ -265,5 +265,16 @@ describe('readable item addresses', () => {
     expect(findItem(items, 'checklist', 'a2')).toBe(draft);
     expect(findItem(items, 'sop', 'final-mix-qc')).toBeUndefined();
     expect(itemKey(live, [live, item('b', 'Final mix QC')])).toBe('a1');
+  });
+});
+
+describe('section visibility', () => {
+  const visible = (...a: [Parameters<typeof canSeeSection>[0], Parameters<typeof canSeeSection>[2]?]) =>
+    (Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).filter(type => canSeeSection(a[0], type, a[1]));
+
+  it('limits members, and producers with member access to SOPs', () => {
+    expect(visible('member', 'story_producer')).toEqual(['sop']);
+    expect(visible('member', 'sound_designer')).toEqual(['sop', 'checklist', 'resource']);
+    expect(visible('admin', 'story_producer')).toHaveLength(6);
   });
 });

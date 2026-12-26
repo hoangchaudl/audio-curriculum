@@ -322,7 +322,10 @@ export const SECTIONS: Record<ContentType, { path: string; label: string; singul
 };
 // Sections members don't get in the menu, Home or by URL. Presentation only: firestore.rules still lets them
 // read published documents (the Naming Builder needs title assignments).
-export const canSeeSection = (a: OpsAccess, type: ContentType) => a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
+// A Story Producer with plain member access gets SOPs and Evaluation only.
+export const isProducerView = (a: OpsAccess, title?: OpsTitle) => a === 'member' && title === 'story_producer';
+export const canSeeSection = (a: OpsAccess, type: ContentType, title?: OpsTitle) =>
+  isProducerView(a, title) ? type === 'sop' : a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
 export const TYPE_BY_PATH = Object.fromEntries(Object.entries(SECTIONS).map(([t, s]) => [s.path, t])) as Record<string, ContentType>;
 
 // Mirrors firestore.rules opsRoleIs(): Curriculum admins administer

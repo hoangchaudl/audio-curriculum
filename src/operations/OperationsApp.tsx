@@ -7,7 +7,7 @@ import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeSection, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeSection, isProducerView, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -261,7 +261,8 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
   const togglePin = () => setPinned(p => { try { localStorage.setItem('opsNavPinned', p ? '0' : '1'); } catch { /* storage blocked: stays per-visit */ } return !p; });
   useEffect(() => setOpen(false), [route]);
   const links = [
-    ...NAV.filter(l => !l.type || canSeeSection(access, l.type)),
+    // Producers get no Home or Naming Builder either: those entries have no type.
+    ...NAV.filter(l => (l.type ? canSeeSection(access, l.type, effectiveTitle) : !isProducerView(access, effectiveTitle))),
     ...(canEvaluate(access, session.email) || canGiveProducerFeedback(effectiveTitle)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
       : []),
@@ -401,6 +402,10 @@ export const OperationsApp: React.FC = () => {
     if (route.page === 'new' || route.page === 'edit') {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;
+    }
+    // For a producer the SOP list stands in for Home and for every hidden page.
+    if (isProducerView(access, effectiveTitle) && !((route.page === 'list' || route.page === 'detail') && route.type === 'sop')) {
+      return <ListPage key="sop" type="sop" uid={uid!} access={access} content={content} />;
     }
     if ((route.page === 'list' || route.page === 'detail') && !canSeeSection(access, route.type)) return <HomePage access={access} content={content} name={session.name} />;
     if (route.page === 'list') return <ListPage key={route.type} type={route.type} uid={uid!} access={access} content={content} />;
