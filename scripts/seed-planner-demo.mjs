@@ -13,6 +13,7 @@ const people = [
   ['an', 'Demo An', 'member', 'sound_designer'],
   ['binh', 'Demo Bình', 'member', 'sound_designer'],
   ['cuong', 'Demo Cường', 'member', 'sound_designer'],
+  ['dung', 'Demo Dũng', 'member', 'sound_designer'],
   ['eng.one', 'Demo Engineer Một', 'member', 'audio_engineer'],
   ['eng.two', 'Demo Engineer Hai', 'member', 'audio_engineer'],
 ];
@@ -79,6 +80,43 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await day('binh', '2026-12-30', { ptoMinutes: 240 });
   await day('cuong', '2026-12-28', { meetingMinutes: 90 });
   for (const who of people.map((p) => p[0])) await day(who, '2027-01-01', { capacityMinutes: 0 });
+  for (const who of ['an', 'binh', 'cuong', 'eng.one', 'eng.two']) {
+    for (const d of ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08']) await day(who, d);
+  }
+  await day('binh', '2026-12-31');
+  for (const d of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) await day('cuong', d, d === '2026-12-28' ? { meetingMinutes: 90 } : {});
+
+  // Smart matching inputs: fictional titles, self-reported credits and official ratings.
+  const libTitle = (id, name, genreTags) => put(`libraryTitles/${id}`, {
+    id, name, aliases: [], genreTags, category: '', sources: [], namingCode: '', complexity: '', musicDirection: '', soundDirection: '', references: [], reviewed: true, v: 1,
+  });
+  await libTitle('paper-lanterns', 'Paper Lanterns', ['Fantasy', 'Romance']);
+  await libTitle('tidal-courier', 'Tidal Courier', ['Action']);
+  await libTitle('night-orchard', 'Night Orchard', ['Thriller']);
+  for (const [id, name, genre] of [['glass-harbor', 'Glass Harbor', 'Romance'], ['ember-atlas', 'Ember Atlas', 'Fantasy'], ['moth-crown', 'Moth Crown', 'Fantasy'], ['salt-letters', 'Salt Letters', 'Romance'], ['iron-tide', 'Iron Tide', 'Action']]) {
+    await libTitle(id, name, [genre]);
+  }
+  let n = 0;
+  const credit = (who, titleId, role = 'creative', formats = ['trailer']) => put(`libraryCredits/c${++n}`, {
+    id: `c${n}`, memberId: email(who), memberName: who, titleId, role, status: 'done', formats, scope: '', note: '', archived: false, edited: false, src: null, v: 1,
+  });
+  for (const t of ['paper-lanterns', 'glass-harbor', 'ember-atlas', 'moth-crown']) await credit('an', t);
+  for (const t of ['salt-letters', 'iron-tide', 'tidal-courier']) await credit('binh', t);
+  await credit('binh', 'paper-lanterns', 'creative', ['episode']);
+  await credit('cuong', 'glass-harbor', 'sfx_support', ['pilot']);
+  await credit('cuong', 'iron-tide');
+  await credit('eng.one', 'paper-lanterns', 'mix');
+
+  const rate = (who, tiers) => put(`operationsEvaluations/${email(who)}`, {
+    email: email(who), mastery: Object.fromEntries(['A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'C1', 'C2'].map((id, i) => [id, tiers[i]])),
+    reliability: {}, handoff: { P1: 'pass', P2: 'pass' }, baseline: { dialogueLevel: 'independent', delivery: 'supported' },
+    capstoneCorroborated: false, level: '', updatedBy: 'seed', updatedAt: new Date(),
+  });
+  const x = 'not_observed';
+  await rate('an', ['A', 'B', 'B', 'A', 'B', 'A', 'S', 'B']);
+  await rate('binh', ['B', 'A', 'B', 'C', 'B', 'B', 'A', x]);
+  await rate('cuong', ['B', x, x, x, x, x, x, x]);
+  await rate('eng.one', ['B', 'B', 'A', 'A', 'A', 'B', 'B', 'B']);
 });
 await env.cleanup();
 

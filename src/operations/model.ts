@@ -484,7 +484,7 @@ export type HandoffTab = string;
 const GUIDE_SECTIONS = ['return-to-sd', 'return-to-ae', 'general'] as const;
 export type Route =
   | { page: 'handoff'; tab: HandoffTab; section?: typeof GUIDE_SECTIONS[number] }
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'planner' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'planner' } | { page: 'library' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -497,6 +497,7 @@ export const parseRoute = (hash: string): Route => {
     page: 'handoff', tab: parts[1] ?? '',
     section: parts[1] === 'guidelines' ? GUIDE_SECTIONS.find(s => s === parts[2]) : undefined,
   };
+  if (parts[0] === 'library') return { page: 'library' };
   if (parts[0] === 'access') return { page: 'access' };
   // "producer-feedback" is kept as an alias so an old bookmark still lands somewhere useful.
   if (parts[0] === 'evaluation' || parts[0] === 'producer-feedback') return { page: 'evaluation' };

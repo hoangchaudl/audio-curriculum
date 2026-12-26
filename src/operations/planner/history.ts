@@ -10,11 +10,14 @@ export interface Experience {
   genreTags: string[];
 }
 
-const formatOf = (f = ''): Experience['format'][] => {
+// One source cell can carry several formats ("Episode + Trailer"): one record, both searchable.
+export const formatOf = (f = ''): Experience['format'][] => {
   const v = f.toLowerCase();
   const found = (['episode', 'trailer', 'pilot', 'sfx'] as const).filter(x => v.includes(x));
   return found.length ? found : ['unknown'];
 };
+
+export const genresOf = (genre = '') => [...new Set(genre.split('|').map(g => g.trim()).filter(Boolean))];
 
 // `memberIds` maps an exact name to the account a planner approved. Anything else is reported, never guessed.
 export const readHistory = (records: HistoryRecord[], memberIds: Record<string, string>) => {
@@ -23,7 +26,7 @@ export const readHistory = (records: HistoryRecord[], memberIds: Record<string, 
   for (const r of records) {
     const memberId = memberIds[r.member];
     if (!memberId) { unmatched.add(r.member); continue; }
-    const genreTags = [...new Set((r.genre ?? '').split('|').map(g => g.trim()).filter(Boolean))];
+    const genreTags = genresOf(r.genre);
     for (const format of formatOf(r.format)) experience.push({ memberId, titleId: slug(r.title), title: r.title, format, genreTags });
   }
   return { experience, unmatched: [...unmatched] };

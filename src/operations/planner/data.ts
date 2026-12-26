@@ -9,7 +9,7 @@ import { Board, Booking, Col, Day, PersonSettings, PlanError, Task, TimeLog, Wri
 import type { Snapshot } from './imports';
 
 type Slice<T> = { items: T[]; loaded: boolean; error: string | null };
-const useList = <T,>(name: string, enabled: boolean, mineOnly?: string): Slice<T> => {
+export const useList = <T,>(name: string, enabled: boolean, mineOnly?: string): Slice<T> => {
   const [state, setState] = useState<Slice<T>>({ items: [], loaded: false, error: null });
   useEffect(() => {
     setState({ items: [], loaded: !enabled, error: null });

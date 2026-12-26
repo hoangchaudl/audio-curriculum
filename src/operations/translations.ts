@@ -1,8 +1,10 @@
 // Interface text only. Team-authored documents and naming tokens stay as entered.
 import { SDPF_VI } from './sdpfGuide';
 import { PLANNER_VI } from './planner/vi';
+import { LIBRARY_VI } from './planner/libraryVi';
 
 export const vi: Record<string, string> = {
+  ...LIBRARY_VI,
   ...PLANNER_VI,
   ...SDPF_VI,
   'Schedule Link': 'Liên kết lịch', 'Workshop': 'Workshop', 'Title Assignment': 'Phân công tựa phim', 'Resource': 'Tài nguyên',
