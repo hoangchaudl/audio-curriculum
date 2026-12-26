@@ -3,7 +3,7 @@ import React, { useEffect, Suspense, lazy, useMemo, useState } from 'react';
 import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderOpen, Link2, Plus, Video, FileText } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
-  CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
+  CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, HIDDEN_SECTIONS, SECTIONS, WORKFLOWS,
   byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection,
 } from './model';
 import { useHandoff } from './handoff/store';
@@ -122,8 +122,8 @@ export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name
   const t = useT();
   const handoff = useHandoff();
   const editor = canEdit(access);
-  const types = (Object.keys(SECTIONS) as ContentType[]).filter(x => canSeeSection(access, x));
-  const published = content.items.filter(c => c.status === 'published' && canSeeSection(access, c.type));
+  const types = (Object.keys(SECTIONS) as ContentType[]).filter(x => canSeeSection(access, x) && !HIDDEN_SECTIONS.includes(x));
+  const published = content.items.filter(c => c.status === 'published' && types.includes(c.type));
   const recent = [...published].sort(byUpdatedDesc).slice(0, 6);
   const drafts = editor ? content.items.filter(c => c.status === 'draft').sort(byUpdatedDesc) : [];
   // Members get the links from published schedules and resources up front.
