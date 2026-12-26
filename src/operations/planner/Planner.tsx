@@ -18,6 +18,7 @@ import { reconcile } from './imports';
 import { useLibrary } from './libraryData';
 import type { Candidate } from './matching';
 import { SuggestDialog } from './SuggestDialog';
+import { AutoAllocate, Ghost, ghostStyle } from './AutoAllocate';
 import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog } from './dialogs';
 import { LogDialog, LogSummary } from './TimeLogs';
 
@@ -55,7 +56,7 @@ export const PlannerPage: React.FC<{ uid: string; email: string; access: OpsAcce
 
 const useWeek = () => {
   const [monday, setMonday] = useState(() => mondayOf(todayInVietnam()));
-  return { monday, move: (n: number) => setMonday(m => addDays(m, n * 7)), today: () => setMonday(mondayOf(todayInVietnam())) };
+  return { monday, move: (n: number) => setMonday(m => addDays(m, n * 7)), today: () => setMonday(mondayOf(todayInVietnam())), show: (date: string) => setMonday(mondayOf(date)) };
 };
 
 const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
@@ -147,12 +148,15 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [undo, setUndo] = useState<Undo[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [ghosts, setGhosts] = useState<Ghost[]>([]);
 
-  const run: Run = async (action, plan, reason) => {
+  const run = async (action: string, plan: (board: Board) => Write[], reason?: string, partial?: boolean) => {
     setBusy(true); setError('');
     try {
       const u = await commit({ uid, email }, action, plan, reason);
-      if (u.writes.length) setUndo(s => [...s.slice(-19), u]);
+      if (u.writes.length) setUndo(s => [...s.slice(-19), { ...u, partial }]);
       return true;
     } catch (e) {
       setError(e instanceof PlanError ? e.message : friendlyError(e));
@@ -191,6 +195,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
     const b = board.bookings.find(x => x.id === id);
     if (kind === 'booking' && b) setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId, date });
     if (kind === 'task') setOpen({ kind: 'allocate', taskId: id, memberId, date });
+    if (kind === 'ghost') ghosts.find(g => g.key === id)?.move(memberId, date);
   };
   const drag = (value: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', value); e.dataTransfer.effectAllowed = 'move'; };
   const filter = (k: keyof typeof filters) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => setFilters(f => ({ ...f, [k]: e.target.value }));
@@ -208,6 +213,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         <button onClick={() => setOpen({ kind: 'deadlines' })} className={secondaryBtn}>{t('Import deadlines')}</button>
         <button onClick={() => setOpen({ kind: 'snapshot' })} className={secondaryBtn}>{t('Import Tracker snapshot')}</button>
         <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review changes')} ({pending + queue + conflicts.length})</button>
+        <button onClick={() => setAuto(true)} aria-pressed={auto} className={secondaryBtn}>{t('Auto Allocate')}{picked.size > 0 && ` (${picked.size})`}</button>
         <button onClick={() => setOpen({ kind: 'task' })} className={primaryBtn}>＋ {t('New task')}</button>
       </header>
 
@@ -240,9 +246,13 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         {t('Mix/Master this week: {booked} booked · {unbooked} still unbooked and due by Sunday', { booked: hours(demand.booked), unbooked: hours(demand.unbooked) })}
       </p>
 
+      {auto && <AutoAllocate board={board} library={history.loaded && !history.error && (library.titles.length || library.credits.length) ? library : null}
+        libraryLoaded={history.loaded} picked={picked} setPicked={setPicked} stale={stale} conflicts={conflicts.length} busy={busy}
+        save={run} onGhosts={setGhosts} onShow={week.show} onClose={() => setAuto(false)} />}
+
       {task && hidePanel && <button className={secondaryBtn} onClick={() => setHidePanel(false)}>{t('Experience for {name}', { name: `${task.title} ${task.label}` })}</button>}
-      <div className={`grid gap-4 items-start ${task && !hidePanel ? 'xl:grid-cols-[250px_minmax(0,1fr)_300px]' : 'xl:grid-cols-[250px_minmax(0,1fr)]'}`}>
-        <aside className={`${card} !p-3 space-y-3 max-h-[45vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Backlog')}>
+      <div id="planner-board" className={`grid gap-4 items-start scroll-mt-4 ${auto ? '' : task && !hidePanel ? 'xl:grid-cols-[250px_minmax(0,1fr)_300px]' : 'xl:grid-cols-[250px_minmax(0,1fr)]'}`}>
+        <aside className={`${auto ? 'hidden' : ''} ${card} !p-3 space-y-3 max-h-[45vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Backlog')}>
           <p className="text-xs text-gray-500">{selected ? t('Now choose a day in the calendar.') : t('Drag a task onto a day, or select it and then choose a day.')}</p>
           {GROUPS.map(([group, label]) => {
             const items = backlog.filter(x => x.group === group);
@@ -251,7 +261,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 <h2 className="text-xs font-bold text-gray-700 uppercase tracking-wide">{t(label)} ({items.length})</h2>
                 <ul className="mt-1.5 space-y-1.5">
                   {items.map(({ task }) => (
-                    <TaskCard key={task.id} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
+                    <TaskCard key={task.id} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
                       onEdit={() => setOpen({ kind: 'task', taskId: task.id })}
                       onSuggest={() => { setSelected(task.id); setOpen({ kind: 'suggest', taskId: task.id }); }} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
                   ))}
@@ -305,6 +315,15 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                             {load.wfh && <span className={`${chip} bg-sky text-navy`}>WFH</span>}
                             {load.pto > 0 && load.status !== 'pto' && <span className={`${chip} bg-rose text-ember`}>PTO {hours(load.pto)}</span>}
                           </span>
+                          {ghosts.filter(g => g.memberId === p.id && g.date === date && (!q || deaccent(g.title).includes(q))
+                            && (!filters.stage || board.tasks.find(x => x.id === g.taskId)?.stage === filters.stage)).map(g => (
+                            <button key={g.key} draggable onDragStart={drag(`ghost:${g.key}`)} onClick={g.open}
+                              title={g.title} className={`mt-1 block w-full text-left rounded-lg px-1.5 py-1 border-2 ${ghostStyle(g)}`}>
+                              <span className="block font-bold truncate">{g.pinned && '📌 '}{g.title.split(' · ')[0]}</span>
+                              <span className="block">{g.title.split(' · ')[1]} · {hours(g.minutes)}</span>
+                              {(g.previewOnly || g.tentative) && <span className="block opacity-80">{t(g.previewOnly ? 'Preview only' : 'Tentative')}</span>}
+                            </button>
+                          ))}
                           {mine.map(b => (
                             <button key={b.id} draggable={!b.locked && !b.removal} onDragStart={drag(`booking:${b.id}`)}
                               onClick={() => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
@@ -361,7 +380,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 const TaskCard: React.FC<{
   board: Board; task: Task; selected: boolean; busy: boolean; run: Run;
   onSelect: () => void; onEdit: () => void; onSuggest: () => void; onDrag: (e: React.DragEvent) => void;
-}> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag }) => {
+  picked: boolean; onPick?: () => void;
+}> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
   const t = useT();
   const due = effectiveDue(task);
   const warnings = taskWarnings(board, task);
@@ -370,6 +390,7 @@ const TaskCard: React.FC<{
   const change = (label: string, patch: Partial<Task>) => run(label, b => [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...patch })]);
   return (
     <li className={`rounded-xl border p-2 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
+      {onPick && <label className="float-right flex items-center gap-1 font-semibold"><input type="checkbox" checked={picked} onChange={onPick} aria-label={t('Select {name} for Auto Allocate', { name: `${task.title} ${task.label} ${t(STAGE_LABEL[task.stage])}` })} /></label>}
       <button draggable onDragStart={onDrag} onClick={onSelect} aria-pressed={selected} className="w-full text-left cursor-grab">
         <span className="block font-bold text-sm">{task.title} {task.label}</span>
         <span className="block">{t(STAGE_LABEL[task.stage])} · {t('{left} of {total} left', { left: hours(remaining(board, task)), total: hours(task.estimatedMinutes) })}</span>

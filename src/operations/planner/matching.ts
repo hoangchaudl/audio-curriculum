@@ -179,6 +179,53 @@ const mixPressure = (board: Board, today: string, person: Person, slots: Slot[])
   return null;
 };
 
+export const workloadRoom = (free: number, need: number, capacity: number) =>
+  capacity && free >= need ? Math.min(100, Math.max(0, (100 * (free - need)) / capacity)) : null;
+
+export const fitIndex = (values: Candidate['values'], used: Component[], strategy: Weights) => {
+  const sum = used.reduce((s, k) => s + strategy[k], 0);
+  return sum ? used.reduce((s, k) => s + strategy[k] * values[k]!, 0) / sum : null;
+};
+
+// Scores one group on the same basis. Low skill coverage moves a candidate to review.
+// Also used by batch allocation (allocation.ts), so both share one formula.
+export const compare = (group: Candidate[], weights: SkillWeights | null, picked: Weights, mixStage: boolean, workloadOnly: boolean): Msg[] => {
+  const omitted: Msg[] = [];
+  let compared = group;
+  // Low skill coverage is reviewed apart, unless nobody has enough: then compare without skills.
+  const enough = compared.filter(c => c.skill && c.skill.coverage >= MIN_COVERAGE - 1e-9);
+  if (enough.length) {
+    for (const c of compared.filter(x => !enough.includes(x))) {
+      c.group = 'review';
+      c.problems.push(['Skill evidence covers only {percent}% of this task: rate them on the Evaluation page or decide on schedule alone', { percent: Math.round(c.skill!.coverage * 100) }]);
+    }
+    compared = enough;
+    const common = MASTERY_CRITERIA.map(c => c.id).filter(id => compared.every(c => c.skill!.observed.some(o => o.id === id)));
+    const weight = common.reduce((s, id) => s + weights![id], 0);
+    if (weight >= MIN_COVERAGE * 100 - 1e-9) {
+      for (const c of compared) c.values.S = common.reduce((s, id) => s + weights![id] * TIER_POINTS[c.skill!.observed.find(o => o.id === id)!.tier as 'B'], 0) / weight;
+      const left = MASTERY_CRITERIA.map(c => c.id).filter(id => weights![id] && !common.includes(id));
+      if (left.length) omitted.push(['Skill compared on {used}% of the weight; left out: {ids}', { used: Math.round(weight), ids: left.join(', ') }]);
+    } else omitted.push(['Skill left out: the criteria rated for everyone cover under 60%. See each card.']);
+  } else if (weights && !mixStage && compared.length) omitted.push(['Skills not measured: nobody here has enough rated criteria. This compares availability and history only.']);
+
+  // Only components everyone being compared has. Genre never applies to engineers.
+  const strategy = workloadOnly ? { S: 0, G: 0, T: 0, W: 1 } : picked;
+  const used = COMPONENTS.filter(k => strategy[k] > 0 && compared.length && compared.every(c => c.values[k] !== null));
+  const engineersOnly = compared.every(c => c.pool === 'engineer');
+  for (const k of COMPONENTS) {
+    if (strategy[k] > 0 && compared.length && !used.includes(k) && !(k === 'G' && engineersOnly) && k !== 'S') {
+      omitted.push(['{name} left out: not known for everyone compared', { name: COMPONENT_LABEL[k] }]);
+    }
+  }
+  for (const c of compared) {
+    c.used = used;
+    c.score = fitIndex(c.values, used, strategy);
+  }
+  for (const c of compared) c.tied = c.score !== null && compared.some(o => o !== c && o.score!.toFixed(1) === c.score!.toFixed(1));
+  return omitted;
+};
+
 const roleFor = (task: Task, c: Credit) => c.role === 'creative' || (c.role === 'sfx_support' && task.kind === 'sfx');
 
 export const match = (r: MatchRequest): MatchResult => {
@@ -310,7 +357,7 @@ export const match = (r: MatchRequest): MatchResult => {
       ['Episode titles: {count}', count(c => c.formats.includes('episode'))],
     ] as [string, number][]).filter(([, n]) => n).map(([k, n]) => [k, { count: n }]);
 
-    const W = capacity && confirmedFree >= need ? Math.min(100, Math.max(0, (100 * (confirmedFree - need)) / capacity)) : null;
+    const W = workloadRoom(confirmedFree, need, capacity);
     return {
       person, pool, group, need, slots, covered: total(slots), finish: total(slots) >= need ? slots[slots.length - 1].date : '',
       confirmedFree, capacity, workingDays, confirmedDays, skill, sameTitle, genreTitles, alsoRecorded,
@@ -318,42 +365,11 @@ export const match = (r: MatchRequest): MatchResult => {
     };
   });
 
+  // Mix, and internal or revision work with no chosen requirements, compare on workload alone.
+  const workloadOnly = mixStage || (!weights && (task.stage === 'internal' || task.stage === 'revise'));
   const omitted: MatchResult['omitted'] = { editor: [], engineer: [] };
   for (const pool of ['editor', 'engineer'] as const) {
-    let compared = candidates.filter(c => c.pool === pool && c.group === 'suggested');
-    // Low skill coverage is reviewed apart, unless nobody has enough: then compare without skills.
-    const enough = compared.filter(c => c.skill && c.skill.coverage >= MIN_COVERAGE - 1e-9);
-    if (enough.length) {
-      for (const c of compared.filter(x => !enough.includes(x))) {
-        c.group = 'review';
-        c.problems.push(['Skill evidence covers only {percent}% of this task: rate them on the Evaluation page or decide on schedule alone', { percent: Math.round(c.skill!.coverage * 100) }]);
-      }
-      compared = enough;
-      const common = MASTERY_CRITERIA.map(c => c.id).filter(id => compared.every(c => c.skill!.observed.some(o => o.id === id)));
-      const weight = common.reduce((s, id) => s + weights![id], 0);
-      if (weight >= MIN_COVERAGE * 100 - 1e-9) {
-        for (const c of compared) c.values.S = common.reduce((s, id) => s + weights![id] * TIER_POINTS[c.skill!.observed.find(o => o.id === id)!.tier as 'B'], 0) / weight;
-        const left = MASTERY_CRITERIA.map(c => c.id).filter(id => weights![id] && !common.includes(id));
-        if (left.length) omitted[pool].push(['Skill compared on {used}% of the weight; left out: {ids}', { used: Math.round(weight), ids: left.join(', ') }]);
-      } else omitted[pool].push(['Skill left out: the criteria rated for everyone cover under 60%. See each card.']);
-    } else if (weights && !mixStage && compared.length) omitted[pool].push(['Skills not measured: nobody here has enough rated criteria. This compares availability and history only.']);
-
-    // Only components everyone being compared has. Genre never applies to engineers.
-    // Mix, and internal or revision work with no chosen requirements, compare on workload alone.
-    const workloadOnly = mixStage || (!weights && (task.stage === 'internal' || task.stage === 'revise'));
-    const strategy = workloadOnly ? { S: 0, G: 0, T: 0, W: 1 } : r.strategy;
-    const used = COMPONENTS.filter(k => strategy[k] > 0 && compared.length && compared.every(c => c.values[k] !== null));
-    for (const k of COMPONENTS) {
-      if (strategy[k] > 0 && compared.length && !used.includes(k) && !(k === 'G' && pool === 'engineer') && k !== 'S') {
-        omitted[pool].push(['{name} left out: not known for everyone compared', { name: COMPONENT_LABEL[k] }]);
-      }
-    }
-    const sum = used.reduce((s, k) => s + strategy[k], 0);
-    for (const c of compared) {
-      c.used = used;
-      c.score = sum ? used.reduce((s, k) => s + strategy[k] * c.values[k]!, 0) / sum : null;
-    }
-    for (const c of compared) c.tied = c.score !== null && compared.some(o => o !== c && o.score!.toFixed(1) === c.score!.toFixed(1));
+    omitted[pool] = compare(candidates.filter(c => c.pool === pool && c.group === 'suggested'), weights, r.strategy, mixStage, workloadOnly);
   }
 
   candidates.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.finish || '9999').localeCompare(b.finish || '9999') || a.person.id.localeCompare(b.person.id));

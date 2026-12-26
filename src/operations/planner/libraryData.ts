@@ -28,7 +28,7 @@ export const useLibrary = (enabled: boolean) => {
   return { library, last, loaded: all.every(s => s.loaded), error: all.find(s => s.error)?.error ?? null };
 };
 
-const fetchLibrary = async () => {
+export const fetchLibrary = async () => {
   const read = async <T,>(name: string) => (await getDocsFromServer(collection(db, name))).docs.map(d => ({ ...d.data(), id: d.id }) as T);
   const [titles, credits, meta, imports] = await Promise.all([
     read<LibraryTitle>('libraryTitles'), read<Credit>('libraryCredits'), read<{ id: string } & Partial<Mapping>>('libraryMeta'), read<Receipt>('libraryImports'),

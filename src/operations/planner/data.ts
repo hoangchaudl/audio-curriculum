@@ -58,7 +58,8 @@ const fetchBoard = async (): Promise<Board> => {
   return { tasks, bookings, days, people: planningPeople(members, settings, bookings) };
 };
 
-export interface Undo { label: string; writes: Write[]; expect: Write[] }
+// `partial`: revert whatever is still untouched instead of refusing everything.
+export interface Undo { label: string; writes: Write[]; expect: Write[]; partial?: boolean }
 
 const stable = (v: unknown): string => JSON.stringify(v, (_k, x) =>
   x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
@@ -102,14 +103,14 @@ export const commit = async (
   throw new PlanError('The board keeps changing in another tab. Try again.');
 };
 
-// Undo only if nobody has touched those documents since.
+// Undo only what nobody has touched since; unless partial, all or nothing.
 export const undoWrites = (u: Undo) => (board: Board): Write[] => {
-  const changed = u.writes.some(w => {
+  const untouched = u.writes.filter(w => {
     const expected = u.expect.find(e => e.col === w.col && e.id === w.id)!.data;
-    return stable(currentOf(board, w.col, w.id)) !== stable(expected);
+    return stable(currentOf(board, w.col, w.id)) === stable(expected);
   });
-  if (changed) throw new PlanError('Someone changed this since. Nothing was undone.');
-  return u.writes;
+  if (!untouched.length || (!u.partial && untouched.length !== u.writes.length)) throw new PlanError('Someone changed this since. Nothing was undone.');
+  return untouched;
 };
 
 // plannerMeta/sheet: when the deadline sheet was last read and applied, and the

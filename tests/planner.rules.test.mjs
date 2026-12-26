@@ -131,3 +131,15 @@ describe('planner: writing', () => {
     await assertFails(setDoc(doc(db, 'plannerAudit/a2'), { ...entry, by: 'someone-else' }));
   });
 });
+
+describe('planner: auto allocation saves', () => {
+  // Auto Allocate writes many private drafts in one version-checked transaction.
+  const drafts = Array.from({ length: 200 }, (_, i) => [`plannerBookings/auto-p-${i}`, booking(`auto-p-${i}`, { minutes: 15 })]);
+  it('a lead saves 200 drafts at once; a member or editor cannot', async () => {
+    await seed((db) => setDoc(doc(db, 'plannerMeta/board'), { rev: 1 }));
+    await assertFails(commit(as('member'), 2, drafts));
+    await assertFails(commit(as('editor'), 2, drafts));
+    await assertSucceeds(commit(as('lead'), 2, drafts));
+    await assertFails(getDoc(doc(as('member'), 'plannerBookings/auto-p-0')));
+  });
+});
