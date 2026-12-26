@@ -6,8 +6,12 @@ It shares the Firebase project and sign-in session, nothing else: its own entry
 access checks and Firestore collections. The Training Program never downloads it.
 
 Pages (hash routes, so refresh and back/forward work): Home `#/`, SOPs & Standards
-`#/sops`, Handoff & Delivery `#/checklists`, Schedule `#/schedule`, Resources &
+`#/sops`, Handoff & QC `#/checklists`, Schedule `#/schedule`, Resources &
 Templates `#/resources`, Access `#/access` (admins).
+
+Handoff & QC opens at `#/handoff` (steps `creative-qc`, `session`, `mix-qc`, `final-mix`, plus `guidelines`). Editors and admins change its wording at
+`#/handoff/edit` (saved to `operationsHandoff/content`, not the checklist editor; `handoff/data.ts` is shown
+until the first save); `#/checklists` still lists editable checklists (no link from Handoff & QC).
 
 ## Access model
 

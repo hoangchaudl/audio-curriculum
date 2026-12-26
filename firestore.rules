@@ -562,6 +562,21 @@ service cloud.firestore {
                       request.resource.data.get('publishedBy', null) == resource.data.get('publishedBy', null)));
       allow delete: if isOpsAdmin() || (isOpsEditor() && resource.data.status == 'draft');
     }
+    // Handoff & QC wording (one document). Every Hub role reads it; editors and
+    // admins save it directly. rev goes up by one per save, so a stale editor
+    // can't overwrite a newer version.
+    match /operationsHandoff/content {
+      allow read: if isOpsReader();
+      allow create: if isOpsEditor() && opsHandoffValid() && request.resource.data.rev == 1;
+      allow update: if isOpsEditor() && opsHandoffValid() && request.resource.data.rev == resource.data.rev + 1;
+    }
+    function opsHandoffValid() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['json', 'rev', 'updatedBy', 'updatedAt']) &&
+             d.json is string && d.json.size() <= 200000 && d.rev is int &&
+             d.updatedBy == request.auth.uid && d.updatedAt == request.time;
+    }
+
     // Leadership-only documents: same shape as operationsContent, in a
     // separate collection so members and editors can't read them. Leadership
     // reads published ones; only Operations admins write, publish or read drafts.
