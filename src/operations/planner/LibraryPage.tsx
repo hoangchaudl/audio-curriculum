@@ -1,6 +1,6 @@
 // Title & Experience Library (leadership and admins only).
 import React, { useState } from 'react';
-import { Archive, RotateCcw } from 'lucide-react';
+import { Archive, ExternalLink, Pencil, RotateCcw } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useT } from '../language';
 import { OpsAccess, OpsContent, OpsMember, canSeeLeadership, isHttpUrl } from '../model';
@@ -68,24 +68,42 @@ const LibraryView: React.FC<{ uid: string; email: string; content: OpsContent[] 
     ['Titles', library.titles.length], ['Source records', live.length],
     ['Contributors', new Set(live.filter(c => c.memberId).map(c => c.memberId)).size], ['Unresolved', live.filter(unresolved).length],
   ] as const;
-  const creditRow = (c: Credit, show: 'member' | 'title') => (
-    <li key={c.id} className={`border rounded-xl p-2 text-xs space-y-0.5 ${c.archived ? 'opacity-60' : ''}`}>
-      <div className="flex items-center gap-2">
-        <b className="text-sm text-gray-900 mr-auto">{show === 'member' ? nameOf(c) : library.titles.find(x => x.id === c.titleId)?.name ?? c.titleId}</b>
-        {!c.memberId && <span className={chip}>{t('Account not matched yet')}</span>}
-        {unverified(c) && <span className={chip}>{t('Needs review')}</span>}
-        {c.archived && <span className={chip}>{t('Archived')}</span>}
-        <button className="underline font-semibold" onClick={() => setOpen({ kind: 'credit', credit: c })}>{t('Edit')}</button>
-        <button disabled={busy} onClick={() => setArchived(c, !c.archived)} aria-label={t(c.archived ? 'Restore' : 'Archive')} title={t(c.archived ? 'Restore' : 'Archive')}>
-          {c.archived ? <RotateCcw className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
-        </button>
-      </div>
-      <p>{t(ROLE_LABEL[c.role])} · {(c.formats.length ? c.formats : ['unknown' as const]).map(f => t(FORMAT_LABEL[f])).join(' + ')} · {t(STATUS_LABEL[c.status])}</p>
-      <p><b>{t('Scope')}:</b> {c.scope || t('Scope not recorded')}</p>
-      {c.note && <p><b>{t('Private note')}:</b> {c.note}</p>}
-      {c.src && <p className="text-gray-500">{[c.src.origin, c.src.review].filter(Boolean).join(' · ')}{c.src.source && <> · <Link url={c.src.source} /></>}</p>}
-    </li>
-  );
+  // One line per credit. Only exceptions get a chip: most are completed, matched and reviewed.
+  const creditRow = (c: Credit, show: 'member' | 'title') => {
+    const name = show === 'member' ? nameOf(c) : library.titles.find(x => x.id === c.titleId)?.name ?? c.titleId;
+    const source = c.src?.source;
+    const action = 'p-2 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-sky disabled:opacity-50';
+    return (
+      <li key={c.id} className={`grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 ${c.archived ? 'opacity-60' : ''}`}>
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {show === 'title'
+              ? <button className="text-sm font-bold text-gray-900 text-left hover:underline" onClick={() => setOpen({ kind: 'title', id: c.titleId })}>{name}</button>
+              : <b className="text-sm text-gray-900">{name}</b>}
+            {c.status !== 'done' && <span className={chip}>{t('Status')}: {t(STATUS_LABEL[c.status])}</span>}
+            {!c.memberId && <span className={chip}>{t('Account not matched yet')}</span>}
+            {unverified(c) && <span className={chip}>{t('Needs review')}</span>}
+            {c.archived && <span className={chip}>{t('Archived')}</span>}
+          </div>
+          <p className="text-xs text-gray-500">{t(ROLE_LABEL[c.role])}, {(c.formats.length ? c.formats : ['unknown' as const]).map(f => t(FORMAT_LABEL[f])).join(' + ')}</p>
+        </div>
+        <div className="row-start-2 sm:row-start-1 sm:col-start-2 min-w-0 text-sm break-words">
+          <p className={c.scope ? 'font-semibold text-gray-900' : 'text-gray-500'}><span className="sr-only">{t('Scope')}: </span>{c.scope || t('Scope not recorded')}</p>
+          {c.note && <p className="text-xs text-gray-600">{t('Private note')}: {c.note}</p>}
+        </div>
+        <div className="row-start-1 col-start-2 sm:col-start-3 flex items-center">
+          {source && (/^https?:\/\//i.test(source) && isHttpUrl(source)
+            ? <a href={source} target="_blank" rel="noopener noreferrer" className={action} aria-label={`${t('Open source')}: ${name}`} title={source}><ExternalLink className="w-4 h-4" /></a>
+            : <span className="text-xs text-gray-500 break-all max-w-32">{source}</span>)}
+          <button className={action} onClick={() => setOpen({ kind: 'credit', credit: c })} aria-label={`${t('Edit')}: ${name}`} title={t('Edit')}><Pencil className="w-4 h-4" /></button>
+          <button className={action} disabled={busy} onClick={() => setArchived(c, !c.archived)} aria-label={`${t(c.archived ? 'Restore' : 'Archive')}: ${name}`} title={t(c.archived ? 'Restore' : 'Archive')}>
+            {c.archived ? <RotateCcw className="w-4 h-4" /> : <Archive className="w-4 h-4" />}
+          </button>
+        </div>
+      </li>
+    );
+  };
+  const creditList = `${card} !p-0 divide-y divide-gray-200`;
 
   return (
     <div className="space-y-4">
@@ -114,12 +132,12 @@ const LibraryView: React.FC<{ uid: string; email: string; content: OpsContent[] 
 
       {tab === 'titles'
         ? <Titles library={library} nameOf={nameOf} onOpen={id => setOpen({ kind: 'title', id })} />
-        : <People library={library} members={members.items} creditRow={c => creditRow(c, 'title')}
+        : <People library={library} members={members.items} creditRow={c => creditRow(c, 'title')} creditList={creditList}
           onTitle={id => setOpen({ kind: 'title', id })} onAdd={memberId => setOpen({ kind: 'credit', memberId })} />}
 
       {open?.kind === 'title' && library.titles.some(x => x.id === open.id) && (
         <TitleDialog key={open.id} title={library.titles.find(x => x.id === open.id)!} library={library} board={board} content={content}
-          creditRow={c => creditRow(c, 'member')} notice={message} onAdd={() => setOpen({ kind: 'credit', titleId: open.id })} onClose={() => setOpen(null)} />
+          creditRow={c => creditRow(c, 'member')} creditList={creditList} notice={message} onAdd={() => setOpen({ kind: 'credit', titleId: open.id })} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'newTitle' && <NewTitle library={library} onClose={() => setOpen(null)} onSaved={id => setOpen({ kind: 'title', id })} />}
       {open?.kind === 'credit' && <CreditDialog library={library} members={members.items} {...open} onClose={() => setOpen(open.titleId ? { kind: 'title', id: open.titleId } : null)} />}
@@ -201,8 +219,8 @@ const Titles: React.FC<{ library: Library; nameOf: (c: Credit) => string; onOpen
 };
 
 const People: React.FC<{
-  library: Library; members: OpsMember[]; creditRow: (c: Credit) => React.ReactNode; onTitle: (id: string) => void; onAdd: (memberId: string) => void;
-}> = ({ library, members, creditRow, onTitle, onAdd }) => {
+  library: Library; members: OpsMember[]; creditRow: (c: Credit) => React.ReactNode; creditList: string; onTitle: (id: string) => void; onAdd: (memberId: string) => void;
+}> = ({ library, members, creditRow, creditList, onTitle, onAdd }) => {
   const t = useT();
   const [picked, setPicked] = useState('');
   const [genre, setGenre] = useState('');
@@ -259,8 +277,8 @@ const People: React.FC<{
         <label className="text-xs font-semibold flex items-center gap-1.5"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)} />{t('Show archived')}</label>
         {members.some(m => m.id === person.id) && <button className={secondaryBtn} onClick={() => onAdd(person.id)}>＋ {t('Add credit')}</button>}
       </div>
-      <ul className="grid gap-2 md:grid-cols-2">{checked.map(creditRow)}</ul>
-      {unchecked.length > 0 && <><h3 className="font-bold text-sm text-gray-700">{t('Unverified, not counted')}</h3><ul className="grid gap-2 md:grid-cols-2">{unchecked.map(creditRow)}</ul></>}
+      {checked.length > 0 && <ul className={creditList}>{checked.map(creditRow)}</ul>}
+      {unchecked.length > 0 && <><h3 className="font-bold text-sm text-gray-700">{t('Unverified, not counted')}</h3><ul className={creditList}>{unchecked.map(creditRow)}</ul></>}
     </div>
   );
 };
@@ -294,8 +312,8 @@ const NewTitle: React.FC<{ library: Library; onClose: () => void; onSaved: (id: 
 
 const TitleDialog: React.FC<{
   title: LibraryTitle; library: Library; board: ReturnType<typeof useBoard>['board']; content: OpsContent[];
-  creditRow: (c: Credit) => React.ReactNode; notice: { text: string; tone?: 'error'; undo?: () => void } | null; onAdd: () => void; onClose: () => void;
-}> = ({ title, library, board, content, creditRow, notice, onAdd, onClose }) => {
+  creditRow: (c: Credit) => React.ReactNode; creditList: string; notice: { text: string; tone?: 'error'; undo?: () => void } | null; onAdd: () => void; onClose: () => void;
+}> = ({ title, library, board, content, creditRow, creditList, notice, onAdd, onClose }) => {
   const t = useT();
   const catalog = useTitleCatalog().titles;
   // Snapshot at open: saving checks this version, so another tab's edit is never overwritten.
@@ -335,7 +353,7 @@ const TitleDialog: React.FC<{
       <section className="space-y-2">
         <div className="flex items-center gap-2"><h3 className="font-bold text-sm mr-auto">{t('Recorded contributors')}</h3><button className={secondaryBtn} onClick={onAdd}>＋ {t('Add credit')}</button></div>
         {notice && <Banner tone={notice.tone}>{t(notice.text)}{notice.undo && <button className="ml-3 underline font-bold" onClick={notice.undo}>{t('Undo')}</button>}</Banner>}
-        {credits.length ? <ul className="grid gap-2 sm:grid-cols-2">{credits.map(creditRow)}</ul> : <p className="text-sm text-gray-600">{t('No recorded history')}</p>}
+        {credits.length ? <ul className={creditList}>{credits.map(creditRow)}</ul> : <p className="text-sm text-gray-600">{t('No recorded history')}</p>}
       </section>
       {(tasks.length > 0 || assignments.length > 0) && (
         <section className="space-y-1 text-xs">
@@ -410,7 +428,7 @@ const CreditDialog: React.FC<{ library: Library; members: OpsMember[]; credit?: 
         </div>
         <Field label={t('Scope')}><input maxLength={500} placeholder="EP1–3, T4" value={f.scope} onChange={e => set({ scope: e.target.value })} className={input} /></Field>
         <Field label={t('Private note')}><textarea rows={3} maxLength={2000} value={f.note} onChange={e => set({ note: e.target.value })} className={input} /></Field>
-        {f.src && <p className="text-xs text-gray-500">{t('In the source file')}: {[f.src.member, f.src.title, f.src.format, f.src.scope, f.src.role, f.src.status, f.src.genre].filter(Boolean).join(' · ')}</p>}
+        {f.src && <p className="text-xs text-gray-500">{t('In the source file')}: {[f.src.member, f.src.title, f.src.format, f.src.scope, f.src.role, f.src.status, f.src.genre, f.src.origin, f.src.review].filter(Boolean).join(' · ')}{f.src.source && <> · <Link url={f.src.source} /></>}</p>}
         <button disabled={busy} className={primaryBtn}>{t(busy ? 'Saving…' : 'Save')}</button>
       </form>
     </Dialog>
