@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readHistory, titlesPerGenre } from './history';
 import {
   Change, EXCLUDE, Library, Mapping, PENDING, SourceRecord, emptyMapping, fileSummary, importChanges, memberStats, parseHistory, planImport,
-  relatedExperience, sourceId, undoChanges,
+  relatedExperience, sourceId, undoChanges, fromPlanner, genreFromUrl, suggestedGenres,
 } from './library';
 
 // Invented people and titles only.
@@ -139,5 +139,37 @@ describe('title history import', () => {
     const { experience, unmatched } = readHistory(FILE, { 'Fake An': 'an' });
     expect(unmatched).toEqual(['Fake Anh']);
     expect(titlesPerGenre(experience)).toMatchObject({ Fantasy: 1, Romance: 1, Action: 1 });
+  });
+});
+
+describe('credits from finished tasks', () => {
+  const lib = { titles: [], credits: [], mapping: emptyMapping() };
+  const task = (id: string, label: string, p: object = {}) => ({ id, title: 'Fog Harbor', titleId: 'fog-harbor', kind: 'episode', label, stage: 'creative', scope: 'production', genreTags: ['Action'], completedAt: '2026-12-20', ...p }) as any;
+  const booking = (taskId: string, memberId: string, state = 'verified') => ({ taskId, memberId, state, removal: '' }) as any;
+  const run = (l: any, tasks: any[], bookings: any[], logs: any[] = []) => fromPlanner(l, { tasks, bookings }, logs, id => id.toUpperCase());
+
+  it('merges finished tasks per person and ignores unfinished, draft and internal work', () => {
+    const out = run(lib, [task('a', 'E2'), task('b', 'E10'), task('c', 'E3', { completedAt: '' }), task('d', 'E4', { stage: 'internal' })],
+      ['a', 'b', 'c', 'd'].map(t => booking(t, 'an')).concat(booking('a', 'binh', 'draft')));
+    expect(out).toHaveLength(1);
+    expect(out[0].credit).toMatchObject({ memberName: 'AN', role: 'creative', scope: 'E2, E10', formats: ['episode'], status: 'done' });
+    expect(out[0].newTitle).toMatchObject({ id: 'fog-harbor', genreTags: ['Action'] });
+  });
+  it('trusts time logs over bookings, and only suggests what is new', () => {
+    const first = run(lib, [task('a', 'E2')], [booking('a', 'an')], [{ taskId: 'a', memberId: 'cuong' }]);
+    expect(first.map(s => s.credit.memberId)).toEqual(['cuong']);
+    const saved = { ...lib, credits: [{ ...first[0].credit, archived: true, v: 1 }] };
+    expect(run(saved, [task('a', 'E2')], [booking('a', 'cuong')])).toEqual([]);
+    expect(run(saved, [task('a', 'E2'), task('b', 'E3')], [booking('a', 'cuong'), booking('b', 'cuong')])[0]).toMatchObject({ loadedV: 1, credit: { scope: 'E2, E3', archived: false } });
+  });
+});
+
+describe('genre from a WEBTOON link', () => {
+  it('reads the genre path and skips what is already there', () => {
+    expect(genreFromUrl('https://www.webtoons.com/en/romance/shirai/list?title_no=6723')).toBe('Romance');
+    expect(genreFromUrl('https://m.webtoons.com/en/super-hero/unordinary/list')).toBe('Superhero');
+    expect(genreFromUrl('https://www.webtoons.com/en/canvas/x/list')).toBe('');
+    expect(genreFromUrl('https://evilwebtoons.com/en/romance/x')).toBe('');
+    expect(suggestedGenres(['https://www.webtoons.com/en/fantasy/a', 'not a url', 'https://www.webtoons.com/en/romance/b'], ['romance'])).toEqual(['Fantasy']);
   });
 });

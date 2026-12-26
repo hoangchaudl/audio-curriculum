@@ -10,10 +10,10 @@ import { useTitleCatalog } from '../titleCatalog';
 import { useBoard } from './data';
 import { Dialog, Field } from './dialogs';
 import { ImportDialog } from './LibraryImport';
-import { saveDoc, undoImport, useLibrary } from './libraryData';
+import { saveDoc, saveSuggestion, undoImport, useLibrary } from './libraryData';
 import {
   COMPLEXITY, COMPLEXITY_LABEL, Credit, FORMATS, FORMAT_LABEL, Format, Library, LibraryTitle, ROLE_LABEL, Role, STATUS_LABEL,
-  WorkStatus, blankTitle, contributorKey, liveCredits, memberStats, nameKey, unresolved, unverified,
+  WorkStatus, Suggestion, blankTitle, contributorKey, fromPlanner, liveCredits, memberStats, nameKey, suggestedGenres, unresolved, unverified,
 } from './library';
 import { PlanError, STAGE_LABEL, deaccent, effectiveDue, slug } from './model';
 
@@ -35,7 +35,7 @@ const LibraryView: React.FC<{ uid: string; email: string; content: OpsContent[] 
   const t = useT();
   const data = useLibrary(true);
   const members = useOpsMembers(true);
-  const { board } = useBoard(true, email);
+  const { board, logs, loaded: boardLoaded, error: boardError } = useBoard(true, email);
   const [tab, setTab] = useState<'titles' | 'people'>('titles');
   const [open, setOpen] = useState<Open | null>(null);
   const [message, setMessage] = useState<{ tone?: 'error'; text: string; values?: Record<string, number>; undo?: () => void } | null>(null);
@@ -63,6 +63,16 @@ const LibraryView: React.FC<{ uid: string; email: string; content: OpsContent[] 
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
 
+  // Waits for every slice: half-loaded time logs would name the wrong people.
+  const pending = boardLoaded && !boardError
+    ? fromPlanner(library, board, logs, id => members.items.find(m => m.id === id)?.name || id) : [];
+  const decide = async (s: Suggestion, skip: boolean) => {
+    setBusy(true);
+    try {
+      await saveSuggestion(s, skip);
+      setMessage({ text: skip ? 'Suggestion skipped. It is kept as an archived credit.' : 'Credit added.' });
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
   const live = liveCredits(library.credits);
   const stats = [
     ['Titles', library.titles.length], ['Source records', live.length],
@@ -120,6 +130,27 @@ const LibraryView: React.FC<{ uid: string; email: string; content: OpsContent[] 
 
       {message && (
         <Banner tone={message.tone}>{t(message.text, message.values)}{message.undo && <button className="ml-3 underline font-bold" onClick={message.undo}>{t('Undo')}</button>}</Banner>
+      )}
+
+      {pending.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="font-bold text-gray-900">{t('Finished in the planner, waiting for approval ({n})', { n: pending.length })}</h2>
+          <ul className={`${creditList} max-h-96 overflow-y-auto`}>
+            {pending.map(s => {
+              const name = s.newTitle?.name ?? library.titles.find(x => x.id === s.credit.titleId)?.name ?? s.credit.titleId;
+              return (
+                <li key={s.credit.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                  <div className="mr-auto min-w-0">
+                    <p className="text-sm text-gray-900"><b>{s.credit.memberName}</b>, {name} {s.newTitle && <span className={chip}>{t('New title')}</span>}</p>
+                    <p className="text-xs text-gray-500 break-words">{t(ROLE_LABEL[s.credit.role])}. {t('Scope')}: {s.credit.scope}</p>
+                  </div>
+                  <button disabled={busy} className={secondaryBtn} onClick={() => decide(s, false)} aria-label={`${t('Approve')}: ${s.credit.memberName}, ${name}`}>{t('Approve')}</button>
+                  {s.loadedV === 0 && <button disabled={busy} className="text-sm font-semibold underline text-gray-600" onClick={() => decide(s, true)} aria-label={`${t('Skip')}: ${s.credit.memberName}, ${name}`}>{t('Skip')}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -341,6 +372,8 @@ const TitleDialog: React.FC<{
     }, f.v));
   };
   const credits = library.credits.filter(c => c.titleId === title.id);
+  const hasGenres = f.genres.split('|').map(g => g.trim()).filter(Boolean);
+  const fromLinks = suggestedGenres([...title.sources, ...lines(f.references), ...credits.map(c => c.src?.source ?? '')], hasGenres);
   const tasks = board.tasks.filter(x => x.titleId === title.id);
   const names = [title.name, ...title.aliases].map(nameKey);
   const assignments = content.filter(c => c.type === 'naming' && c.status === 'published'
@@ -377,6 +410,9 @@ const TitleDialog: React.FC<{
           <Field label={t('Music direction')}><textarea rows={3} maxLength={2000} placeholder={t('Unknown')} value={f.musicDirection} onChange={e => set({ musicDirection: e.target.value })} className={input} /></Field>
           <Field label={t('Sound design direction')}><textarea rows={3} maxLength={2000} placeholder={t('Unknown')} value={f.soundDirection} onChange={e => set({ soundDirection: e.target.value })} className={input} /></Field>
         </div>
+        {fromLinks.length > 0 && <p className="flex flex-wrap items-center gap-2 text-xs text-gray-600">{t('Genre from the WEBTOON link')}:
+          {fromLinks.map(g => <button type="button" key={g} className={secondaryBtn} onClick={() => set({ genres: [...hasGenres, g].join(' | ') })}>＋ {g}</button>)}
+        </p>}
         <Field label={t('Reference links, one per line')}><textarea rows={2} value={f.references} onChange={e => set({ references: e.target.value })} className={input} /></Field>
         {clash && <p className="text-xs font-semibold text-ember">⚠ {t('Already in the library: {name}', { name: clash.name })}</p>}
         {badLinks.length > 0 && <p className="text-xs font-semibold text-ember">⚠ {t('Links must start with http:// or https://')}</p>}
