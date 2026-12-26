@@ -129,7 +129,7 @@ export const vi: Record<string, string> = {
   'Nothing matches these filters.': 'Không có nội dung phù hợp với bộ lọc.', 'Check back once your team publishes some.': 'Hãy quay lại khi nhóm xuất bản nội dung.',
   'Nothing in {section} yet.': 'Chưa có nội dung trong {section}.', 'Use “New {section}” to add one.': 'Chọn “Tạo mới {section}” để thêm nội dung.',
   'Reset my checks': 'Bỏ chọn tất cả',
-  'Your checks are saved only in this browser for your own use. They are not shared and are not a completion record.': 'Các ô bạn chọn chỉ được lưu trong trình duyệt này cho cá nhân bạn, không được chia sẻ và không phải bản ghi hoàn thành.',
+  'Your checks are not saved. They clear when you leave or reload this page.': 'Các ô bạn chọn không được lưu. Chúng sẽ bị xóa khi bạn rời hoặc tải lại trang.', 'Clear checklist': 'Xóa checklist',
   "This item doesn't exist, isn't published, or was archived.": 'Nội dung này không tồn tại, chưa xuất bản hoặc đã được lưu trữ.', 'Back to Home': 'Về trang chủ',
   'Owner:': 'Phụ trách:', 'Effective:': 'Hiệu lực:', 'Last published:': 'Xuất bản lần cuối:',
   'This draft revises': 'Bản nháp này sửa đổi', 'the published version': 'phiên bản đã xuất bản', 'a published item': 'một nội dung đã xuất bản',

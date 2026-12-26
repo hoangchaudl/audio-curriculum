@@ -320,6 +320,12 @@ export const SECTIONS: Record<ContentType, { path: string; label: string; singul
   naming: { path: 'titles', label: 'Title Assignments', singular: 'Title Assignment', blurb: 'Assign titles and configure filename patterns for the Naming Builder.' },
   resource: { path: 'resources', label: 'Resources & Templates', singular: 'Resource', blurb: 'Session templates, reference material, shared folders and tools.' },
 };
+// Sections members don't get in the menu, Home or by URL. Presentation only: firestore.rules still lets them
+// read published documents (the Naming Builder needs title assignments).
+// A Story Producer with plain member access gets SOPs and Evaluation only.
+export const isProducerView = (a: OpsAccess, title?: OpsTitle) => a === 'member' && title === 'story_producer';
+export const canSeeSection = (a: OpsAccess, type: ContentType, title?: OpsTitle) =>
+  isProducerView(a, title) ? type === 'sop' : a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
 export const TYPE_BY_PATH = Object.fromEntries(Object.entries(SECTIONS).map(([t, s]) => [s.path, t])) as Record<string, ContentType>;
 
 // Mirrors firestore.rules opsRoleIs(): Curriculum admins administer
@@ -491,11 +497,6 @@ export const parseRoute = (hash: string): Route => {
   if (type) return parts[1] ? { page: 'detail', type, id: parts[1] } : { page: 'list', type };
   return { page: 'home' };
 };
-
-// Personal checklist ticks live only in this browser. Stored as item
-// indexes (no content), keyed by account + document version, so an edited
-// checklist starts fresh and nothing protected is left in storage.
-export const checklistKey = (uid: string, c: Pick<OpsContent, 'id' | 'updatedAt'>) => `opsChecklist:${uid}:${c.id}:${c.updatedAt ?? ''}`;
 
 // Only allow genuine YouTube hosts and video IDs in embedded content.
 export const workshopVideoId = (value: string): string | null => {
