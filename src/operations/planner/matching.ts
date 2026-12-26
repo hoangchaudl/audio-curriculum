@@ -4,7 +4,7 @@ import { MASTERY_CRITERIA, MasteryId, EvalTier, OpsEvaluation } from '../model';
 import { Credit, Format, Library, LibraryTitle, findTitle, liveCredits, nameKey, unverified } from './library';
 import {
   Board, Person, Task, addDays, allocated, checkAllocation, creativeOf, dayLoad, effectiveDue, handoffReady,
-  hours, isWeekend, remaining,
+  hours, isWeekend, isConfirmed, remaining,
 } from './model';
 
 export type Msg = [string, Record<string, string | number>?];
@@ -145,7 +145,7 @@ const dates = (from: string, to: string) => {
 const availability = (board: Board, person: Person, window: string[], ignore?: string) => window.map(date => {
   const load = dayLoad(board, person, date, ignore);
   // Only a recorded day counts. A booking on a day nobody confirmed does not make its free time known.
-  const recorded = board.days.some(d => d.memberId === person.id && d.date === date);
+  const recorded = isConfirmed(board.days.find(d => d.memberId === person.id && d.date === date));
   return { date, capacity: load.capacity, free: floor15(load.free), confirmed: recorded || isWeekend(date) };
 });
 

@@ -2,7 +2,7 @@
 // Read-only adapters; nothing here talks to Google or the Tracker.
 import {
   Board, Booking, Day, KINDS, Kind, PlanError, Person, STAGES, SheetInfo, Stage, Task, Write, addDays, addTasks, dayId, deaccent, isDate, newId, putTask,
-  slug, taskIdOf,
+  slug, taskIdOf, isWeekend,
 } from './model';
 
 export const parseTable = (text: string): string[][] => {
@@ -210,13 +210,14 @@ export const planSheetApply = (
 export const TRACKER_FIELDS = [
   { key: 'externalId', label: 'ID' }, { key: 'type', label: 'Type' }, { key: 'title', label: 'Title' }, { key: 'kind', label: 'Kind' },
   { key: 'label', label: 'Episode' }, { key: 'stage', label: 'Stage' }, { key: 'member', label: 'Member' }, { key: 'date', label: 'Date' },
-  { key: 'hours', label: 'Hours' }, { key: 'deadline', label: 'Deadline' },
+  { key: 'hours', label: 'Hours' }, { key: 'deadline', label: 'Deadline' }, { key: 'endDate', label: 'End date' },
 ] as const;
 export const TRACKER_TEMPLATE = TRACKER_FIELDS.map(f => f.label).join('\t');
 
 export interface SnapshotRow {
   line: number;
-  type: 'booking' | 'pto' | 'wfh' | 'meeting';
+  type: 'booking' | 'pto' | 'wfh' | 'meeting' | 'office' | 'holiday' | 'cancel-pto' | 'cancel-wfh';
+  endDate?: string; // inclusive, attendance rows only
   externalId: string; title: string; titleId: string; kind: Kind; label: string; stage: Stage;
   memberId: string; memberText: string; date: string; minutes: number; deadline: string;
   errors: string[];
@@ -243,7 +244,12 @@ export const readSnapshot = (
   const at = (k: string) => (mapping[k] === undefined ? '' : r[mapping[k]!] ?? '').trim();
   const errors: string[] = [];
   const t = deaccent(at('type'));
-  const type = t.startsWith('pto') || t.startsWith('leave') ? 'pto' : t.startsWith('wfh') ? 'wfh' : t.startsWith('meet') ? 'meeting' : 'booking';
+  // An unrecognised type is reported, never quietly booked as work.
+  const type: SnapshotRow['type'] | undefined = /^cancel.*(pto|leave)/.test(t) ? 'cancel-pto' : /^cancel.*(wfh|work from home)/.test(t) ? 'cancel-wfh'
+    : /^(pto|leave|paid leave|non.?paid leave)/.test(t) ? 'pto' : /^(wfh|work from home)/.test(t) ? 'wfh' : t.startsWith('meet') ? 'meeting'
+    : /^(office|wfo)/.test(t) ? 'office' : t.startsWith('holiday') ? 'holiday' : /^(booking|work)?$/.test(t) ? 'booking' : undefined;
+  if (!type) errors.push('Unknown type');
+  const needsHours = !type || type === 'booking' || type === 'pto' || type === 'meeting';
   const memberText = at('member');
   // Exact email or exact full name only: similar names are never joined.
   const hits = people.filter(p => p.id === memberText.toLowerCase() || p.name.normalize('NFC').toLowerCase() === memberText.normalize('NFC').toLowerCase());
@@ -251,9 +257,11 @@ export const readSnapshot = (
   if (!memberId) errors.push('Choose who this is');
   const d = parseDate(at('date'), today, order);
   if (!d.date) errors.push(d.error ?? 'Missing date');
-  const h = at('hours') === '' && type === 'wfh' ? 0 : Number(at('hours').replace(',', '.').replace(/h$/i, ''));
+  const h = at('hours') === '' && !needsHours ? 0 : Number(at('hours').replace(',', '.').replace(/h$/i, ''));
   const minutes = Math.round(h * 60);
-  if (type !== 'wfh' && !(minutes > 0 && minutes <= 1440)) errors.push('Hours must be above 0');
+  if (needsHours && !(minutes > 0 && minutes <= 1440)) errors.push('Hours must be above 0');
+  const endDate = at('endDate') ? parseDate(at('endDate'), today, order).date : '';
+  if (at('endDate') && (type === 'booking' || !endDate || endDate < d.date || endDate > addDays(d.date || today, 60))) errors.push('Check the end date');
   const title = at('title'), label = at('label');
   const stage = stageOf(at('stage'));
   if (type === 'booking') {
@@ -263,7 +271,7 @@ export const readSnapshot = (
   const k = deaccent(at('kind'));
   const kind = KINDS.find(x => x === k) ?? (/^t\d|trailer/i.test(label) ? 'trailer' : /^e(p)?\d/i.test(label) ? 'episode' : 'other');
   const row: SnapshotRow = {
-    line: header + 2 + i, type, externalId: at('externalId'), title, titleId: slug(title), kind, label, stage: stage ?? 'internal',
+    line: header + 2 + i, type: type ?? 'booking', ...(endDate ? { endDate } : {}), externalId: at('externalId'), title, titleId: slug(title), kind, label, stage: stage ?? 'internal',
     memberId, memberText, date: d.date, minutes, deadline: parseDate(at('deadline'), today, order).date, errors,
   };
   if (type === 'booking' && !errors.length) {
@@ -338,15 +346,24 @@ export const applySnapshot = (board: Board, snap: Omit<Snapshot, 'id' | 'from' |
     ...added.map(r => fromRow(board, r)).map(b => ({ col: 'plannerBookings' as const, id: b.id, data: b })),
   ];
   const days = new Map<string, Day>();
+  const seenDay = new Map<string, number>();
   for (const r of good) {
-    const id = dayId(r.memberId, r.date);
-    // A booking row also tells us the person is around that day.
-    const day = days.get(id) ?? board.days.find(d => d.id === id)
-      ?? { id, memberId: r.memberId, date: r.date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false };
-    days.set(id, {
-      ...day,
-      ...(r.type === 'pto' ? { ptoMinutes: r.minutes } : r.type === 'meeting' ? { meetingMinutes: r.minutes } : r.type === 'wfh' ? { wfh: true } : {}),
-    });
+    for (let date = r.date; date <= (r.endDate || r.date); date = addDays(date, 1)) {
+      if (r.endDate && isWeekend(date)) continue;
+      const id = dayId(r.memberId, date);
+      const before = days.get(id) ?? board.days.find(d => d.id === id);
+      // A booking row says nothing about the rest of the day, so it never confirms one.
+      const day: Day = before ?? { id, memberId: r.memberId, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false, confirmed: false };
+      if (r.type === 'booking') { days.set(id, day); continue; }
+      // Two rows disagreeing about one day is a conflict, not a sum.
+      const prior = seenDay.get(`${id}~${r.type}`);
+      if (prior !== undefined && prior !== r.minutes) throw new PlanError('Two rows give different hours for the same person and day.');
+      seenDay.set(`${id}~${r.type}`, r.minutes);
+      const patch: Partial<Day> = r.type === 'pto' ? { ptoMinutes: r.minutes } : r.type === 'meeting' ? { meetingMinutes: r.minutes }
+        : r.type === 'wfh' ? { wfh: true, office: false } : r.type === 'office' ? { wfh: false, office: true }
+        : r.type === 'holiday' ? { capacityMinutes: 0 } : r.type === 'cancel-pto' ? { ptoMinutes: 0 } : { wfh: false };
+      days.set(id, { ...day, ...patch, confirmed: true });
+    }
   }
   writes.push(...[...days.values()].map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })));
   for (const r of good) {

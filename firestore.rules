@@ -738,6 +738,13 @@ service cloud.firestore {
       allow read: if isOpsLeader();
       allow create, update: if isOpsLeader() && request.resource.data.keys().hasOnly(['readAt', 'appliedAt', 'appliedBy', 'aliases']);
     }
+    // Spock calendar settings: approved name aliases and event types, plus read status.
+    // Never the feed URL. api/spock.js also reads this document to check the caller's role.
+    match /plannerMeta/spock {
+      allow read: if isOpsLeader();
+      allow create, update: if isOpsLeader() &&
+        request.resource.data.keys().hasOnly(['aliases', 'types', 'disabled', 'auto', 'readAt', 'appliedAt', 'appliedBy', 'error', 'stats', 'review']);
+    }
     function plannerWrite() {
       let meta = /databases/$(database)/documents/plannerMeta/board;
       return isOpsLeader() && existsAfter(meta) &&
@@ -803,13 +810,34 @@ service cloud.firestore {
     match /plannerDays/{id} {
       allow read: if isOpsLeader();
       allow create, update: if plannerWrite() &&
-                            request.resource.data.keys().hasOnly(['id', 'memberId', 'date', 'capacityMinutes', 'ptoMinutes', 'meetingMinutes', 'wfh']) &&
+                            request.resource.data.keys().hasOnly(['id', 'memberId', 'date', 'capacityMinutes', 'ptoMinutes', 'meetingMinutes', 'wfh',
+                                                                   'office', 'confirmed', 'spock', 'spockOff']) &&
                             id == request.resource.data.memberId + '_' + request.resource.data.date;
       allow delete: if plannerWrite();
     }
+    // Deadline milestones. Effort stays on the tasks; cancelled ones are kept, not deleted.
+    match /plannerDeliverables/{id} {
+      allow read: if isOpsLeader();
+      allow create, update: if plannerWrite() && plannerDeliverableValid(id);
+      allow delete: if plannerWrite();
+    }
+    function plannerDeliverableValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'titleId', 'title', 'label', 'milestone', 'due', 'dueTime', 'ownerId', 'priority',
+                               'delivered', 'cancelled', 'prerequisiteId', 'blocker', 'notes', 'link']) &&
+             d.keys().size() == 15 && d.id == id &&
+             d.title is string && d.title.size() > 0 && d.title.size() <= 200 &&
+             d.label is string && d.label.size() <= 60 && d.milestone is string && d.milestone.size() <= 40 &&
+             d.due is string && (d.due == '' || d.due.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
+             d.dueTime is string && (d.dueTime == '' || d.dueTime.matches('^[0-9]{2}:[0-9]{2}$')) &&
+             d.priority in ['', 'high', 'low'] && d.cancelled is bool &&
+             d.prerequisiteId is string && d.prerequisiteId != id &&
+             d.blocker is string && d.blocker.size() <= 300 && d.notes is string && d.notes.size() <= 2000 &&
+             d.link is string && (d.link == '' || d.link.matches('^https://.*')) && d.link.size() <= 500;
+    }
     match /plannerPeople/{id} {
       allow read: if isOpsLeader();
-      allow create, update: if plannerWrite() && request.resource.data.keys().hasOnly(['id', 'capacityMinutes', 'eligibleStages']);
+      allow create, update: if plannerWrite() && request.resource.data.keys().hasOnly(['id', 'capacityMinutes', 'eligibleStages', 'excluded']);
       allow delete: if plannerWrite();
     }
     match /plannerSnapshots/{id} {

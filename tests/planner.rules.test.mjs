@@ -67,6 +67,27 @@ describe('planner: reading', () => {
   });
 });
 
+describe('planner: deliverables', () => {
+  const item = (extra = {}) => ({
+    id: 'd1', titleId: 'fake', title: 'Fake Saga', label: 'E1', milestone: 'C R1', due: '2026-12-31', dueTime: '', ownerId: '', priority: '',
+    delivered: '', cancelled: false, prerequisiteId: '', blocker: '', notes: '', link: '', ...extra,
+  });
+  it('leadership writes them with the board version; members and editors cannot read or write', async () => {
+    await assertSucceeds(commit(as('lead'), 1, [['plannerDeliverables/d1', item()]]));
+    await assertSucceeds(getDocs(collection(as('boss'), 'plannerDeliverables')));
+    for (const uid of ['member', 'editor']) {
+      await assertFails(getDocs(collection(as(uid), 'plannerDeliverables')));
+      await assertFails(commit(as(uid), 2, [['plannerDeliverables/d1', item({ due: '2027-01-04' })]]));
+    }
+  });
+  it('rejects writes without the version bump and invalid fields', async () => {
+    await assertFails(setDoc(doc(as('lead'), 'plannerDeliverables/d1'), item()));
+    for (const bad of [{ prerequisiteId: 'd1' }, { link: 'javascript:alert(1)' }, { due: 'soon' }, { priority: 'urgent' }, { budget: 1 }]) {
+      await assertFails(commit(as('lead'), 1, [['plannerDeliverables/d1', item(bad)]]));
+    }
+  });
+});
+
 // Suggest PIC needs both planner management and evaluation access: only leadership and admins have both.
 describe('planner: smart matching inputs', () => {
   const named = async (uid, email) => {
@@ -141,5 +162,29 @@ describe('planner: auto allocation saves', () => {
     await assertFails(commit(as('editor'), 2, drafts));
     await assertSucceeds(commit(as('lead'), 2, drafts));
     await assertFails(getDoc(doc(as('member'), 'plannerBookings/auto-p-0')));
+  });
+});
+
+describe('availability and calendar settings', () => {
+  const day = (extra = {}) => ({
+    id: `${emailOf('member')}_2026-12-28`, memberId: emailOf('member'), date: '2026-12-28', capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false,
+    confirmed: false, office: false, spockOff: false, spock: { ptoAm: false, ptoPm: true, wfhAm: true, wfhPm: false, keys: ['k'] }, ...extra,
+  });
+  const path = `plannerDays/${emailOf('member')}_2026-12-28`;
+  it('lets leadership save calendar days and settings, and nobody else read or write them', async () => {
+    await assertSucceeds(commit(as('lead'), 1, [[path, day()]]));
+    await assertSucceeds(setDoc(doc(as('boss'), 'plannerMeta/spock'), { aliases: {}, types: {}, auto: false, readAt: 'x', review: 0 }));
+    for (const who of ['member', 'editor']) {
+      await assertFails(getDoc(doc(as(who), 'plannerMeta/spock')));
+      await assertFails(setDoc(doc(as(who), 'plannerMeta/spock'), { auto: true }));
+      await assertFails(getDoc(doc(as(who), path)));
+      // The server route's role check.
+      await assertFails(getDocs(collection(as(who), 'plannerTasks')));
+    }
+    await assertSucceeds(getDocs(collection(as('lead'), 'plannerTasks')));
+  });
+  it('has no room for a feed address or a leave reason', async () => {
+    await assertFails(setDoc(doc(as('boss'), 'plannerMeta/spock'), { url: 'https://example.test' }));
+    await assertFails(commit(as('lead'), 1, [[path, day({ reason: 'private' })]]));
   });
 });

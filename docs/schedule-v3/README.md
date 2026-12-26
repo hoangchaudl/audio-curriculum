@@ -1,0 +1,49 @@
+# Lịch giao bài (Deliverables & Resource Planning V3)
+
+Mở: `npm run preview:planner` → http://localhost:3000/audiohub/#/planner → đăng nhập tài khoản planner demo (in ra ở terminal) → tab **Lịch giao bài**. Chỉ chạy trên emulator.
+
+## Dùng lại / mở rộng / mới
+
+| Phần | Đang có | Cách làm | Lý do |
+|---|---|---|---|
+| Người, capacity, nghỉ phép, WFH | Audio Hub + planner + Spock | Dùng lại | Một nguồn dữ liệu |
+| Allocation | `plannerBookings` | Dùng lại, không đổi schema | Bảng lịch, Forecast, Auto Allocate thấy cùng dữ liệu |
+| Sửa / đổi người / đổi ngày | hộp thoại xếp giờ, undo, rules | Dùng lại, thêm "lặp đến ngày" | Giữ nguyên kiểm tra quá tải |
+| Task | `plannerTasks` | Mở rộng: `category` | Chia một khâu cho nhiều người |
+| Creative handoff → Mix | một task Creative | Mở rộng: mọi task Creative của bài | Theo category |
+| Spock | PTO/WFH | Mở rộng: studio nghỉ / lễ | Cả team hết capacity ngày đó |
+| Deliverable (deadline, chặng, phụ thuộc, blocker) | chưa có | Mới: `plannerDeliverables` | Một tập có nhiều hạn |
+| Health + gợi ý | chưa có | Mới: `deliverables.ts` (hàm thuần, có test) | |
+| Giao diện | chưa có | Mới: `TimelineTab.tsx` | Theo bản vẽ `week.html` |
+
+Bản nháp Schedule cũ (chưa commit, ở thư mục chính, collection `operationsPlan`) không được dùng và không bị sửa.
+
+## Studio nghỉ và lễ từ Spock
+
+Sự kiện có tên `Studio off / closed`, `Company off`, `Holiday`, `Public holiday` hoặc `Nghỉ lễ` được hiểu là studio nghỉ. Không kèm tên người trong roster thì áp cho cả team; có tên thì chỉ người đó. Nếu Spock đặt tên khác, mục đó hiện ở bước "Match names and event types" để bạn chọn **Studio nghỉ**. Chưa thử với feed thật.
+
+## Firestore
+
+`plannerDeliverables/{id}`: titleId, title, label, milestone, due, dueTime, ownerId, priority, delivered, cancelled, prerequisiteId, blocker, notes, link. Chỉ lead đọc/ghi, ghi qua board version. `plannerDays.spock` thêm `offAm`/`offPm`. Không cần migration: task cũ tự hiện thành bài giao.
+
+## Deploy (chỉ sau khi bạn duyệt)
+
+1. `firebase deploy --only firestore:rules`  
+2. Deploy web như Phase 6 (xem `docs/phase-6/README.md`).
+
+Deploy web trước rules thì tab này không đọc được `plannerDeliverables`.
+
+## Giới hạn
+
+- Kéo việc sang ô khác mở hộp thoại để xác nhận; chưa kéo giãn độ dài, chưa có thanh liền nhiều ngày (mỗi ngày một thẻ), chưa có nút tách allocation.
+- Chưa có fullscreen, lọc theo pod, và progress riêng cho từng allocation.
+- Health tính theo ngày, không theo giờ nộp.
+- Kéo thả dùng HTML5 nên không chạy bằng chạm trên điện thoại; dùng Edit thay thế.
+
+## Đã kiểm tra
+
+- `tsc --noEmit`, `vitest run src` (281 test), `vite build`, `test:rules` (135 test).
+- Trên preview: chọn bài làm nổi việc liên quan; áp gợi ý xếp 2h; dời hạn; tạo, sửa, nhân bản, giao, mở lại, huỷ bài; lọc; 4 tuần; sync studio nghỉ từ file .ics giả rồi tải lại trang; tiếng Việt, dark mode, mobile, cột thẳng hàng khi cuộn.
+- Kéo thả thử bằng DragEvent giả lập, chưa thử bằng chuột thật. Chưa lưu thử một lần kéo đổi người, chưa xem lại màn hình của member, chưa thử hai người sửa cùng lúc trên trình duyệt (dùng cơ chế board version đã có).
+
+Ảnh trong `screenshots/`.

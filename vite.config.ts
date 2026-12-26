@@ -3,9 +3,25 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// Local emulator preview only: /api/spock with a fictional feed. Never reads the real calendar.
+const spockDemo = () => ({
+  name: 'spock-demo',
+  apply: 'serve' as const,
+  async configureServer(server: import('vite').ViteDevServer) {
+    if (process.env.VITE_FIREBASE_EMULATORS !== 'true') return;
+    const {createHandler} = await import('./api/spock.js');
+    const {demoCalendar} = await import('./scripts/spock-demo.mjs' as string);
+    server.middlewares.use('/api/spock', createHandler({
+      feedUrl: 'https://calendar.invalid/demo',
+      firestore: `http://127.0.0.1:${process.env.VITE_FIRESTORE_PORT || 8080}/v1/projects/demo-audio-curriculum/databases/(default)/documents`,
+      fetchFeed: async () => new Response(demoCalendar()),
+    }));
+  },
+});
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), spockDemo()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,7 +1,7 @@
 // Planner dialogs. Native <dialog>: focus trap and Escape come from the browser.
 import React, { useEffect, useRef, useState } from 'react';
 import { input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
-import { useT } from '../language';
+import { useLanguage, useT } from '../language';
 import type { OpsContent } from '../model';
 import { Banner } from '../pages';
 import {
@@ -69,6 +69,7 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
   const [role, setRole] = useState<Booking['role']>(old?.role ?? suggestedRole ?? 'primary');
   const [later, setLater] = useState(() => (plan ?? []).slice(1).map(s => ({ date: s.date, hrs: String(s.minutes / 60) })));
   const [reason, setReason] = useState('');
+  const [until, setUntil] = useState('');
 
   const done = async (ok: Promise<boolean>) => { if (await ok) onClose(); };
   const title = old ? `${old.title} ${old.label}` : task ? `${task.title} ${task.label}` : '';
@@ -77,7 +78,13 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
   const a = { bookingId, taskId, memberId: who, date: when, minutes: Math.round(Number(hrs) * 60), role };
   // The other suggested days only stand while the person and first day are the suggested ones.
   const suggested = !!plan?.length && who === memberId && when === date;
-  const list = [a, ...(suggested ? later.filter(x => Number(x.hrs) > 0).map(x => ({ ...a, date: x.date, minutes: Math.round(Number(x.hrs) * 60) })) : [])];
+  // Several days at once: the same hours on each later working day up to `until`.
+  const repeat: typeof a[] = [];
+  const whoIs = board.people.find(p => p.id === who);
+  if (!old && !suggested && whoIs && until > when) for (let d = addDays(when, 1); d <= until && repeat.length < 30; d = addDays(d, 1)) {
+    if (!isWeekend(d) && dayLoad(board, whoIs, d).capacity > 0) repeat.push({ ...a, date: d });
+  }
+  const list = [a, ...repeat, ...(suggested ? later.filter(x => Number(x.hrs) > 0).map(x => ({ ...a, date: x.date, minutes: Math.round(Number(x.hrs) * 60) })) : [])];
   const check = task ? checkDays(board, list) : { errors: [], soft: [], notes: [] };
   const person = board.people.find(p => p.id === who);
   const moved = suggested && person ? plan!.map(s => ({ ...s, now: dayLoad(board, person, s.date).free })).filter(s => s.now - (s.now % 15) !== s.free) : [];
@@ -106,6 +113,7 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
             <Field label={t('Hours (15 minute steps) · {left} left to place', { left: hours(Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId))) })}>
               <input type="number" required min={0.25} step={0.25} value={hrs} onChange={e => setHrs(e.target.value)} className={input} />
             </Field>
+            {!old && !suggested && <Field label={t('Same hours every working day until (optional)')}><input type="date" min={when} value={until} onChange={e => setUntil(e.target.value)} className={input} /></Field>}
             <Field label={t('Role')}>
               <select value={role} onChange={e => setRole(e.target.value as Booking['role'])} className={input}>
                 <option value="primary">{t('Primary PIC')}</option><option value="support">{t('Support')}</option>
@@ -153,8 +161,8 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
   const t = useT();
   const [f, setF] = useState({
     title: task?.title ?? '', kind: (task?.kind ?? 'trailer') as Kind, label: task?.label ?? '', stage: (task?.stage ?? 'creative') as Stage,
-    hours: task ? String(task.estimatedMinutes / 60) : '4', due: task?.due ?? '', dueReason: task?.dueReason ?? '',
-    scope: task?.scope ?? 'production', mix: true, mixHours: '2', assetsReady: task?.assetsReady ?? false,
+    category: task?.category ?? '', hours: task ? String(task.estimatedMinutes / 60) : '4', due: task?.due ?? '', dueReason: task?.dueReason ?? '',
+    scope: task?.scope ?? 'production', etc: task?.etcMinutes == null ? '' : String(task.etcMinutes / 60), mix: true, mixHours: '2', assetsReady: task?.assetsReady ?? false,
   });
   const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
   const overridden = !!task?.sheetDue && f.due !== task.sheetDue;
@@ -166,6 +174,8 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
       ? await run('Edit task', b => [putTask({
         ...b.tasks.find(x => x.id === task.id)!, estimatedMinutes: minutes, due: f.due,
         dueReason: overridden ? f.dueReason.trim() : '', assetsReady: f.assetsReady, scope: f.scope,
+        ...(f.category.trim() || task.category !== undefined ? { category: f.category.trim() } : {}),
+        etcMinutes: f.etc === '' ? null : Math.round(Number(f.etc) * 4) * 15,
       })], f.dueReason)
       : await run('New task', b => {
         // A library title brings its stable id, canonical name and genres with it.
@@ -186,6 +196,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
   return (
     <Dialog title={task ? `${task.title} ${task.label}` : t('New task')} onClose={onClose} error={error}>
       <form onSubmit={save} className="space-y-3">
+        {task && task.stage !== 'internal' && <Field label={t('Task category')}><input maxLength={40} placeholder={t('Dialogue, SFX, QC…')} value={f.category} onChange={e => set({ category: e.target.value })} className={input} /></Field>}
         {!task && <>
           <Field label={t('Title or work name')}>
             <input required maxLength={200} list="planner-titles" value={f.title} onChange={e => set({ title: e.target.value })} className={input} />
@@ -201,6 +212,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
           <Field label={t('Estimate (hours)')}><input type="number" required min={0.25} step={0.25} value={f.hours} onChange={e => set({ hours: e.target.value })} className={input} /></Field>
           <Field label={t('Due date')}><input type="date" value={f.due} onChange={e => set({ due: e.target.value })} className={input} /></Field>
         </div>
+        {task && <Field label={t('Hours still needed (optional, overrides the forecast)')}><input type="number" min={0} step={0.25} value={f.etc} onChange={e => set({ etc: e.target.value })} className={input} /></Field>}
         {overridden && <Field label={t('Why differ from the sheet date {date}?', { date: task!.sheetDue })}><input required value={f.dueReason} onChange={e => set({ dueReason: e.target.value })} maxLength={500} className={input} /></Field>}
         {f.stage !== 'internal' && (
           <Field label={t('Booked where')}>
@@ -229,17 +241,28 @@ export const PersonDialog: React.FC<Common & { memberId: string; monday: string 
   const p = board.people.find(x => x.id === memberId);
   const [capacity, setCapacity] = useState(String((p?.capacityMinutes ?? 480) / 60));
   const [stages, setStages] = useState<Stage[]>(p?.eligibleStages ?? []);
-  const blank = (date: string): Day => board.days.find(d => d.id === dayId(memberId, date))
-    ?? { id: dayId(memberId, date), memberId, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false };
+  const blank = (date: string): Day => board.days.find(x => x.id === dayId(memberId, date))
+    ?? { id: dayId(memberId, date), memberId, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false, confirmed: false };
   const [days, setDays] = useState(() => Array.from({ length: 7 }, (_, i) => blank(addDays(monday, i))));
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+  const [excluded, setExcluded] = useState(!!p?.excluded);
   if (!p) return null;
-  const set = (i: number, patch: Partial<Day>) => setDays(d => d.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  // Typing anything into a day vouches for it.
+  const set = (i: number, patch: Partial<Day>) => {
+    setTouched(s => new Set(s).add(days[i].id));
+    setDays(d => d.map((x, j) => (j === i ? { ...x, confirmed: true, ...patch } : x)));
+  };
   const minutes = (v: string) => Math.max(0, Math.min(1440, Math.round(Number(v) * 4) * 15));
-  const saveSettings = () => run('Person settings', () => [{ col: 'plannerPeople', id: memberId, data: { id: memberId, capacityMinutes: minutes(capacity), eligibleStages: stages } }]);
+  const saveSettings = () => run('Person settings', () => [{ col: 'plannerPeople', id: memberId, data: { id: memberId, capacityMinutes: minutes(capacity), eligibleStages: stages, excluded } }]);
   const saveDays = async () => {
-    // Weekends are only recorded when something was entered for them.
-    const keep = days.filter(d => !isWeekend(d.date) || d.capacityMinutes !== null || d.ptoMinutes || d.meetingMinutes || d.wfh);
-    if (await run('Confirm availability', () => keep.map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })))) onClose();
+    const keep = days.filter(d => touched.has(d.id));
+    if (!keep.length) return onClose();
+    // The calendar's part is taken from the server's copy, so a sync during editing is not undone.
+    if (await run('Confirm availability', b => keep.map(d => {
+      const now = b.days.find(x => x.id === d.id);
+      const { spock: _, ...mine } = d;
+      return { col: 'plannerDays' as const, id: d.id, data: now?.spock ? { ...mine, spock: now.spock } : mine };
+    }))) onClose();
   };
   return (
     <Dialog title={p.name} onClose={onClose} error={error} wide>
@@ -249,11 +272,12 @@ export const PersonDialog: React.FC<Common & { memberId: string; monday: string 
           <legend className="text-xs font-bold text-gray-600">{t('Can take')}</legend>
           {STAGES.map(s => <label key={s} className="flex items-center gap-1.5"><input type="checkbox" checked={stages.includes(s)} onChange={e => setStages(x => (e.target.checked ? [...x, s] : x.filter(y => y !== s)))} />{t(STAGE_LABEL[s])}</label>)}
         </fieldset>
+        <label className="flex items-center gap-1.5 text-sm font-semibold"><input type="checkbox" checked={excluded} onChange={e => setExcluded(e.target.checked)} />{t('Leave out of capacity totals')}</label>
         <button disabled={busy} onClick={saveSettings} className={secondaryBtn}>{t('Save settings')}</button>
       </div>
       <div className="overflow-x-auto border-t pt-3">
         <table className="w-full text-xs">
-          <thead><tr className="text-left">{['Day', 'Working hours', 'PTO hours', 'Meeting hours', 'WFH'].map(h => <th key={h} className="p-1">{t(h)}</th>)}</tr></thead>
+          <thead><tr className="text-left">{['Day', 'Working hours', 'PTO hours', 'Meeting hours', 'WFH', 'Office', 'Confirmed', 'Spock'].map(h => <th key={h} className="p-1">{t(h)}</th>)}</tr></thead>
           <tbody>
             {days.map((d, i) => (
               <tr key={d.date}>
@@ -261,14 +285,23 @@ export const PersonDialog: React.FC<Common & { memberId: string; monday: string 
                 <td className="p-1"><input aria-label={t('Working hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} placeholder={String(isWeekend(d.date) ? 0 : Number(capacity))} value={d.capacityMinutes === null ? '' : d.capacityMinutes / 60} onChange={e => set(i, { capacityMinutes: e.target.value === '' ? null : minutes(e.target.value) })} className={input} /></td>
                 <td className="p-1"><input aria-label={t('PTO hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} value={d.ptoMinutes / 60} onChange={e => set(i, { ptoMinutes: minutes(e.target.value) })} className={input} /></td>
                 <td className="p-1"><input aria-label={t('Meeting hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} value={d.meetingMinutes / 60} onChange={e => set(i, { meetingMinutes: minutes(e.target.value) })} className={input} /></td>
-                <td className="p-1"><input aria-label={'WFH ' + d.date} type="checkbox" checked={d.wfh} onChange={e => set(i, { wfh: e.target.checked })} /></td>
+                <td className="p-1"><input aria-label={'WFH ' + d.date} type="checkbox" checked={d.wfh} onChange={e => set(i, { wfh: e.target.checked, ...(e.target.checked ? { office: false } : {}) })} /></td>
+                <td className="p-1"><input aria-label={t('Office') + ' ' + d.date} type="checkbox" checked={!!d.office} onChange={e => set(i, { office: e.target.checked, ...(e.target.checked ? { wfh: false } : {}) })} /></td>
+                <td className="p-1"><input aria-label={t('Confirmed') + ' ' + d.date} type="checkbox" checked={d.confirmed !== false} onChange={e => set(i, { confirmed: e.target.checked })} /></td>
+                <td className="p-1 whitespace-nowrap">{d.spock ? <label className="flex items-center gap-1">
+                  {(['Am', 'Pm'] as const).map(h => `${h.toUpperCase()} ${[d.spock![`pto${h}`] && 'PTO', d.spock![`wfh${h}`] && 'WFH'].filter(Boolean).join('+') || '·'}`).join(' ')}
+                  <input type="checkbox" checked={!!d.spockOff} onChange={e => set(i, { spockOff: e.target.checked, confirmed: d.confirmed !== false })} />{t('ignore')}
+                </label> : '—'}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <p className="text-xs text-gray-500">{t('Holidays: set working hours to 0. Do not record why someone is away. WFH does not reduce hours.')}</p>
-      <button disabled={busy} onClick={saveDays} className={primaryBtn}>{t('Confirm this week')}</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={secondaryBtn} onClick={() => days.forEach((d, i) => { if (!isWeekend(d.date)) set(i, {}); })}>{t('Tick Monday to Friday as confirmed')}</button>
+        <button disabled={busy || !touched.size} onClick={saveDays} className={`${primaryBtn} disabled:opacity-50`}>{t('Save {count} days', { count: touched.size })}</button>
+      </div>
     </Dialog>
   );
 };
@@ -336,7 +369,7 @@ export const DeadlineImport: React.FC<Common & { onReview: () => void; onSnapsho
     ])) onClose();
   };
   return (
-    <Dialog title={t('Import deadlines')} onClose={onClose} error={error} wide>
+    <Dialog title={t('Import Deadlines')} onClose={onClose} error={error} wide>
       <DeadlineSheet board={board} run={run} busy={busy} onClose={onClose} onReview={onReview} onSnapshot={onSnapshot} />
       <p className="text-xs text-gray-600">{t('Copy the rows you need from the Trailer Deadlines tab, including its header row. Nothing is saved until you choose rows.')}</p>
       <PasteControls paste={paste} fields={DEADLINE_FIELDS} placeholder={'Title\tTrailer\t…\tInternal CR1'} />
@@ -386,7 +419,7 @@ export const SnapshotImport: React.FC<Common> = ({ board, run, busy, error, onCl
     } as Snapshot))) onClose();
   };
   return (
-    <Dialog title={t('Import Tracker snapshot')} onClose={onClose} error={error} wide>
+    <Dialog title={t('Import Tracker Snapshot')} onClose={onClose} error={error} wide>
       <p className="text-xs text-gray-600">{t('One row per booking, PTO, WFH or meeting. Rows missing from a snapshot are never treated as cancelled. Do not paste leave reasons.')}</p>
       <details className="text-xs"><summary className="font-semibold cursor-pointer">{t('Column template')}</summary><pre className="mt-1 p-2 rounded-lg bg-gray-100 overflow-x-auto">{TRACKER_TEMPLATE}</pre></details>
       <div className="flex flex-wrap gap-2">
@@ -414,6 +447,7 @@ export const SnapshotImport: React.FC<Common> = ({ board, run, busy, error, onCl
 
 export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, run, busy, error, onClose, latest }) => {
   const t = useT();
+  const { language } = useLanguage();
   const [copied, setCopied] = useState('');
   const [links, setLinks] = useState<Record<number, string>>({});
   const pending = pendingChanges(board), queue = trackerQueue(board);
@@ -438,21 +472,36 @@ export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, 
             </div>
           </div>
         ))}
-        {pending.length === 0 ? <p className="text-sm text-gray-500">{t('No drafts.')}</p>
-          : <button disabled={busy} className={primaryBtn} onClick={() => run('Approve changes', b => approve(b, pending.map(x => x.id)))}>{t('Approve all')}</button>}
+        {pending.length > 0 && <button disabled={busy} className={primaryBtn} onClick={() => run('Approve changes', b => approve(b, pending.map(x => x.id)))}>{t('Approve all')}</button>}
       </section>
 
       <section className="space-y-2 border-t pt-3">
         <h3 className="font-bold text-sm">{t('Needs booking on the Tracker')} ({queue.length})</h3>
-        <p className="text-xs text-gray-600">{t('Enter these on the Tracker yourself; the Hub cannot write to it. “Mark entered” is not verification: the next snapshot verifies them.')}</p>
-        <ul className="space-y-1 text-xs">
-          {queue.map(b => (
-            <li key={b.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
-              <span className="mr-auto"><b>{t(b.removal ? 'Remove' : 'Book')}</b> · {b.title} {b.label} · {line(b)}</span>
-              <button disabled={busy} className="font-semibold underline" onClick={() => run('Mark entered', x => markEntered(x, [b.id]))}>{t('Mark entered')}</button>
-            </li>
-          ))}
-        </ul>
+        <p className="text-xs text-gray-600">{t('Enter these on the Tracker, then press “Mark entered”. The next snapshot verifies them.')}</p>
+        {/* One card per title, rows in date order: scan by title, then by day. */}
+        {[...new Set(queue.map(b => `${b.title} ${b.label}`))].sort((x, y) => x.localeCompare(y, 'vi', { numeric: true })).map(group => {
+          const list = queue.filter(b => `${b.title} ${b.label}` === group).sort((x, y) => x.date.localeCompare(y.date));
+          return (
+            <div key={group} className="rounded-xl border overflow-hidden">
+              <div className="flex items-center gap-2 bg-gray-100/60 px-3 py-1.5">
+                <h4 className="font-bold text-sm mr-auto">{group}</h4>
+                <span className="text-xs font-semibold text-gray-600">{hours(list.reduce((n, b) => n + b.minutes, 0))}</span>
+                {list.length > 1 && <button disabled={busy} className="text-xs font-semibold text-navy hover:underline" onClick={() => run('Mark entered', x => markEntered(x, list.map(b => b.id)))}>{t('Mark all {count}', { count: list.length })}</button>}
+              </div>
+              <ul>
+                {list.map(b => (
+                  <li key={b.id} className="grid grid-cols-[4.5rem_1fr_auto_auto] sm:grid-cols-[5.5rem_1fr_7rem_3rem_auto] items-center gap-x-3 gap-y-0.5 border-t px-3 py-1.5 text-xs">
+                    <span className="font-semibold text-gray-600">{new Date(`${b.date}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {b.date.slice(8)}/{b.date.slice(5, 7)}</span>
+                    <span className="font-semibold text-gray-900 break-words">{name(b.memberId)}{b.removal && <span className="ml-2 rounded-full bg-warm/20 text-ember px-2 py-0.5 text-[11px] font-bold">{t('Remove')}</span>}</span>
+                    <span className="hidden sm:block text-gray-600">{t(STAGE_LABEL[b.stage])}</span>
+                    <span className={`text-right font-bold ${b.removal ? 'line-through text-gray-500' : 'text-gray-900'}`}>{hours(b.minutes)}</span>
+                    <button disabled={busy} className="rounded-full bg-sky text-navy px-2.5 py-1 font-bold hover:opacity-80" onClick={() => run('Mark entered', x => markEntered(x, [b.id]))}>{t('Mark entered')}</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
         {queue.length > 0 && <button className={secondaryBtn} onClick={copy}>{t('Copy change list')}</button>}{' '}
         <a href={TRACKER_URL} target="_blank" rel="noreferrer" className={`${secondaryBtn} inline-block`}>{t('Open the Tracker')}</a>
         {copied === 'Copied.' ? <p role="status" className="text-xs font-semibold">{t(copied)}</p> : copied && <textarea readOnly rows={4} value={copied} className={`${input} font-mono !text-xs`} />}
@@ -478,9 +527,28 @@ export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, 
             </div>
           );
         })}
-        {conflicts.length === 0 ? <p className="text-sm text-gray-500">{t('No conflicts with the latest snapshot.')}</p>
-          : <p className="text-xs text-gray-600">{t('To keep your own plan instead, leave the draft as it is or edit it on the calendar.')}</p>}
+        {conflicts.length > 0 && <p className="text-xs text-gray-600">{t('To keep your own plan instead, leave the draft as it is or edit it on the calendar.')}</p>}
       </section>
     </Dialog>
+  );
+};
+
+// A <details> dropdown that closes on Escape, an outside press, or choosing an item.
+// `end`: the trigger sits near the right edge on phones, so open leftwards there too.
+export const Menu: React.FC<{ label: React.ReactNode; end?: boolean; children: React.ReactNode }> = ({ label, end, children }) => {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) ref.current?.removeAttribute('open');
+    };
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close); };
+  }, []);
+  return (
+    <details ref={ref} className="relative">
+      <summary className={`${secondaryBtn} cursor-pointer list-none select-none`}>{label} ▾</summary>
+      <div className={`absolute ${end ? 'right-0' : 'left-0 sm:left-auto sm:right-0'} z-30 mt-1 min-w-56 flex flex-col items-stretch gap-1 rounded-xl border bg-page p-2 shadow-lg`}
+        onClick={e => { if ((e.target as HTMLElement).closest('button, a')) ref.current?.removeAttribute('open'); }}>{children}</div>
+    </details>
   );
 };
