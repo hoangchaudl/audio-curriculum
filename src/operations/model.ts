@@ -320,6 +320,9 @@ export const SECTIONS: Record<ContentType, { path: string; label: string; singul
   naming: { path: 'titles', label: 'Title Assignments', singular: 'Title Assignment', blurb: 'Assign titles and configure filename patterns for the Naming Builder.' },
   resource: { path: 'resources', label: 'Resources & Templates', singular: 'Resource', blurb: 'Session templates, reference material, shared folders and tools.' },
 };
+// Sections members don't get in the menu, Home or by URL. Presentation only: firestore.rules still lets them
+// read published documents (the Naming Builder needs title assignments).
+export const canSeeSection = (a: OpsAccess, type: ContentType) => a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
 export const TYPE_BY_PATH = Object.fromEntries(Object.entries(SECTIONS).map(([t, s]) => [s.path, t])) as Record<string, ContentType>;
 
 // Mirrors firestore.rules opsRoleIs(): Curriculum admins administer

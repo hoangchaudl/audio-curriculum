@@ -93,11 +93,11 @@ describe('Vietnamese interface', () => {
   it('renders Vietnamese navigation and empty states without changing document titles', () => {
     vi.stubGlobal('localStorage', { getItem: () => 'vi' });
     const home = renderToStaticMarkup(<LanguageProvider><HomePage access="member" content={content([])} /></LanguageProvider>);
-    expect(home).toContain('Phân công tựa phim');
+    for (const hidden of ['#/workshops', '#/titles', '#/schedule']) expect(home).not.toContain(hidden);
     expect(home).toContain('Mở công cụ tạo tên file');
     expect(home).toMatch(/Chào buổi (sáng|chiều|tối)/);
     expect(home).toContain('Liên kết nhanh');
-    expect(home).toContain('6 mục');
+    expect(home).toContain('3 mục');
     const naming = renderToStaticMarkup(<LanguageProvider><NamingBuilder email="chau@story.co" catalog={[]} /></LanguageProvider>);
     expect(naming).toContain('Tạo tên file');
   });

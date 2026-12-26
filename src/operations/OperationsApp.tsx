@@ -7,7 +7,7 @@ import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeSection, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -231,10 +231,10 @@ const NoAccess: React.FC<{ session: OpsSession }> = ({ session }) => {
   );
 };
 
-const NAV: { href: string; label: string; icon: React.ReactNode; match: (r: Route) => boolean }[] = [
+const NAV: { href: string; type?: ContentType; label: string; icon: React.ReactNode; match: (r: Route) => boolean }[] = [
   { href: '#/', label: 'Home', icon: <Home className="w-5 h-5" />, match: r => r.page === 'home' },
   ...(Object.keys(SECTIONS) as ContentType[]).flatMap(type => [{
-    href: `#/${SECTIONS[type].path}`, label: SECTIONS[type].label,
+    href: `#/${SECTIONS[type].path}`, type, label: SECTIONS[type].label,
     icon: { sop: <BookOpen className="w-5 h-5" />, checklist: <ClipboardCheck className="w-5 h-5" />, schedule: <CalendarDays className="w-5 h-5" />, resource: <FolderOpen className="w-5 h-5" />, workshop: <Video className="w-5 h-5" />, naming: <FileText className="w-5 h-5" /> }[type],
     match: (r: Route) => ('type' in r && r.type === type),
   }, ...(type === 'naming' ? [{ href: '#/naming', label: 'Naming Builder', icon: <FileText className="w-5 h-5" />, match: (r: Route) => r.page === 'naming' }] : [])]),
@@ -261,7 +261,7 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
   const togglePin = () => setPinned(p => { try { localStorage.setItem('opsNavPinned', p ? '0' : '1'); } catch { /* storage blocked: stays per-visit */ } return !p; });
   useEffect(() => setOpen(false), [route]);
   const links = [
-    ...NAV,
+    ...NAV.filter(l => !l.type || canSeeSection(access, l.type)),
     ...(canEvaluate(access, session.email) || canGiveProducerFeedback(effectiveTitle)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
       : []),
@@ -368,8 +368,9 @@ export const OperationsApp: React.FC = () => {
   const uid = session.fbUser?.uid;
   const [previewAs, setPreviewAs] = useState<PreviewAs>('admin');
   const access: OpsAccess = session.access === 'admin' && previewAs !== 'admin' ? 'member' : session.access;
-  // Previewing as a producer pretends the account holds that title, without touching real data.
-  const effectiveTitle = previewAs === 'producer' ? 'story_producer' : session.title;
+  // Previewing pretends the account holds that audience's title, without touching real data:
+  // a member preview must not inherit the admin's own Leadership/Producer title.
+  const effectiveTitle = previewAs === 'producer' ? 'story_producer' : previewAs === 'member' ? undefined : session.title;
   const content = useOpsContent(uid, access);
 
   // Tab title: team name on the sign-in screen, "Audio Hub" once signed in.
@@ -401,6 +402,7 @@ export const OperationsApp: React.FC = () => {
       if (!editor) return <p className="text-sm text-gray-600">{t("You can read Audio Hub content but not edit it.")}</p>;
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;
     }
+    if ((route.page === 'list' || route.page === 'detail') && !canSeeSection(access, route.type)) return <HomePage access={access} content={content} name={session.name} />;
     if (route.page === 'list') return <ListPage key={route.type} type={route.type} uid={uid!} access={access} content={content} />;
     if (route.page === 'detail') return <DetailPage key={route.id} type={route.type} id={route.id} uid={uid!} access={access} content={content} />;
     return <HomePage access={access} content={content} name={session.name} />;

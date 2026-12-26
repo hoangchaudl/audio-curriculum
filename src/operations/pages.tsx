@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderO
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
-  byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey,
+  byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection,
 } from './model';
 import { CHECKLIST_SEEDS, SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
@@ -120,7 +120,8 @@ const Hero: React.FC<{ title: string; body: string; action?: { label: string; hr
 export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name?: string }> = ({ access, content, name }) => {
   const t = useT();
   const editor = canEdit(access);
-  const published = content.items.filter(c => c.status === 'published');
+  const types = (Object.keys(SECTIONS) as ContentType[]).filter(x => canSeeSection(access, x));
+  const published = content.items.filter(c => c.status === 'published' && canSeeSection(access, c.type));
   const recent = [...published].sort(byUpdatedDesc).slice(0, 6);
   const drafts = editor ? content.items.filter(c => c.status === 'draft').sort(byUpdatedDesc) : [];
   // Members get the links from published schedules and resources up front.
@@ -137,14 +138,14 @@ export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name
       <header>
         <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t(greeting())}{first ? `, ${first}` : ''}</h1>
         <p className="text-sm text-gray-600 mt-1">
-          {t(published.length === 1 ? '{count} published item across {sections} sections' : '{count} published items across {sections} sections', { count: published.length, sections: Object.keys(SECTIONS).length })}{editor && drafts.length ? ` · ${t(drafts.length === 1 ? '{count} draft waiting for review' : '{count} drafts waiting for review', { count: drafts.length })}` : ''}
+          {t(published.length === 1 ? '{count} published item across {sections} sections' : '{count} published items across {sections} sections', { count: published.length, sections: types.length })}{editor && drafts.length ? ` · ${t(drafts.length === 1 ? '{count} draft waiting for review' : '{count} drafts waiting for review', { count: drafts.length })}` : ''}
         </p>
       </header>
       <Loader content={content} />
       <Hero {...hero} />
       <a href="#/naming" className={secondaryBtn}>{t("Open Naming Builder")}</a>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {(Object.keys(SECTIONS) as ContentType[]).map(type => {
+        {types.map(type => {
           const Icon = SECTION_ICON[type];
           const draftCount = drafts.filter(c => c.type === type).length;
           return (
