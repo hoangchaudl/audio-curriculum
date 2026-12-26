@@ -1,0 +1,110 @@
+// Firestore rules for the Resource Planner. Local emulator only, fake accounts.
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+
+let env;
+const emailOf = (uid) => `${uid}@story.co`;
+const as = (uid) => env.authenticatedContext(uid, { email: emailOf(uid), email_verified: true }).firestore();
+const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
+
+const booking = (id, extra = {}) => ({
+  id, taskId: 't1', title: 'Fake Saga', label: 'T4', stage: 'creative', scope: 'production', memberId: emailOf('member'),
+  date: '2026-12-28', minutes: 240, role: 'primary', source: 'hub', state: 'draft', removal: '', locked: false, visible: false, externalId: '', ...extra,
+});
+// What data.ts does: write the documents and move the board version by one.
+const commit = (db, rev, writes) => {
+  const batch = writeBatch(db);
+  for (const [path, data] of writes) batch.set(doc(db, path), data);
+  batch.set(doc(db, 'plannerMeta/board'), { rev });
+  return batch.commit();
+};
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-audio-curriculum',
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+});
+after(() => env.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  await seed(async (db) => {
+    for (const [uid, role] of [['member', 'member'], ['other', 'member'], ['editor', 'editor'], ['lead', 'leadership'], ['boss', 'admin']]) {
+      await setDoc(doc(db, `operationsMembers/${emailOf(uid)}`), { email: emailOf(uid), name: uid, role, active: true });
+    }
+    await setDoc(doc(db, 'plannerBookings/mine'), booking('mine', { state: 'verified', visible: true }));
+    await setDoc(doc(db, 'plannerBookings/draft'), booking('draft'));
+    await setDoc(doc(db, 'plannerBookings/theirs'), booking('theirs', { memberId: emailOf('other'), state: 'verified', visible: true }));
+    await setDoc(doc(db, 'plannerSnapshots/s1'), { source: 'test' });
+    await setDoc(doc(db, 'plannerDays/d1'), { ptoMinutes: 240 });
+  });
+});
+
+const mineQuery = (db, uid) => query(collection(db, 'plannerBookings'), where('memberId', '==', emailOf(uid)), where('visible', '==', true));
+
+describe('planner: reading', () => {
+  it('a member reads only their own confirmed bookings', async () => {
+    const db = as('member');
+    await assertSucceeds(getDocs(mineQuery(db, 'member')));
+    await assertSucceeds(getDoc(doc(db, 'plannerBookings/mine')));
+    await assertFails(getDoc(doc(db, 'plannerBookings/draft')));
+    await assertFails(getDoc(doc(db, 'plannerBookings/theirs')));
+    await assertFails(getDocs(mineQuery(db, 'other')));
+    await assertFails(getDocs(collection(db, 'plannerBookings')));
+    for (const path of ['plannerTasks', 'plannerDays', 'plannerSnapshots', 'plannerAudit', 'plannerPeople']) await assertFails(getDocs(collection(db, path)));
+    await assertFails(getDocs(collection(db, 'operationsMembers')));
+  });
+  it('editors and strangers see nothing private; leadership and admins see everything', async () => {
+    await assertFails(getDocs(collection(as('editor'), 'plannerBookings')));
+    await assertFails(getDocs(mineQuery(as('stranger'), 'stranger')));
+    for (const uid of ['lead', 'boss']) {
+      await assertSucceeds(getDocs(collection(as(uid), 'plannerBookings')));
+      await assertSucceeds(getDocs(collection(as(uid), 'plannerDays')));
+      await assertSucceeds(getDocs(collection(as(uid), 'operationsMembers')));
+    }
+  });
+});
+
+describe('planner: writing', () => {
+  it('members and editors cannot write, not even their own booking', async () => {
+    for (const uid of ['member', 'editor']) {
+      await assertFails(commit(as(uid), 1, [['plannerBookings/n', booking('n')]]));
+      await assertFails(updateDoc(doc(as(uid), 'plannerBookings/mine'), { minutes: 60 }));
+    }
+  });
+  it('a planner write must move the board version by exactly one', async () => {
+    const db = as('lead');
+    await assertFails(setDoc(doc(db, 'plannerBookings/n'), booking('n')));
+    await assertSucceeds(commit(db, 1, [['plannerBookings/n', booking('n')]]));
+    await assertFails(commit(db, 1, [['plannerBookings/m', booking('m')]])); // stale tab
+    await assertSucceeds(commit(db, 2, [['plannerBookings/m', booking('m')]]));
+  });
+  it('two tabs allocating at once: the second sees the new version and stops', async () => {
+    const db = as('lead');
+    await seed((admin) => setDoc(doc(admin, 'plannerMeta/board'), { rev: 1 }));
+    const tab = (id) => runTransaction(db, async (tx) => {
+      if ((await tx.get(doc(db, 'plannerMeta/board'))).data().rev !== 1) return false; // what both tabs read
+      tx.set(doc(db, `plannerBookings/${id}`), booking(id, { minutes: 480 }));
+      tx.set(doc(db, 'plannerMeta/board'), { rev: 2 });
+      return true;
+    }).catch(() => false);
+    const results = await Promise.all([tab('a'), tab('b')]);
+    if (results.filter(Boolean).length !== 1) throw new Error(`expected one winner, got ${results}`);
+  });
+  it('rejects malformed bookings and a draft marked visible', async () => {
+    const db = as('lead');
+    for (const bad of [{ minutes: -15 }, { visible: true }, { date: 'soon' }, { reason: 'private' }]) {
+      await assertFails(commit(db, 1, [['plannerBookings/n', booking('n', bad)]]));
+    }
+  });
+  it('snapshots and the audit log cannot be rewritten', async () => {
+    const db = as('boss');
+    await assertFails(commit(db, 1, [['plannerSnapshots/s1', { source: 'changed' }]]));
+    const entry = { by: 'boss', email: emailOf('boss'), at: serverTimestamp(), action: 'x', reason: '', docs: [] };
+    await assertSucceeds(setDoc(doc(db, 'plannerAudit/a1'), entry));
+    await assertFails(setDoc(doc(db, 'plannerAudit/a1'), entry));
+    await assertFails(setDoc(doc(db, 'plannerAudit/a2'), { ...entry, by: 'someone-else' }));
+  });
+});

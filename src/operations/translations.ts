@@ -1,7 +1,9 @@
 // Interface text only. Team-authored documents and naming tokens stay as entered.
 import { SDPF_VI } from './sdpfGuide';
+import { PLANNER_VI } from './planner/vi';
 
 export const vi: Record<string, string> = {
+  ...PLANNER_VI,
   ...SDPF_VI,
   'Schedule Link': 'Liên kết lịch', 'Workshop': 'Workshop', 'Title Assignment': 'Phân công tựa phim', 'Resource': 'Tài nguyên',
   'Could not check your Audio Hub access. Check your connection and refresh.': 'Không thể kiểm tra quyền Audio Hub. Hãy kiểm tra kết nối và tải lại trang.',

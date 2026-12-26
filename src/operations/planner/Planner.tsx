@@ -1,0 +1,326 @@
+// Resource Planner screen: backlog on the left, one row per person, one column per day.
+// Members get a read-only list of their own confirmed bookings.
+import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Lock, Undo2 } from 'lucide-react';
+import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
+import { useLanguage, useT } from '../language';
+import { OpsAccess, OpsContent, canSeeLeadership } from '../model';
+import { friendlyError } from '../data';
+import { Banner } from '../pages';
+import { Undo, commit, undoWrites, useBoard } from './data';
+import {
+  BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
+  creativeOf, dayId, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mixOf, mondayOf, pendingChanges,
+  putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
+} from './model';
+import { reconcile } from './imports';
+import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog } from './dialogs';
+
+export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
+
+type Open =
+  | { kind: 'allocate'; taskId: string; memberId?: string; date?: string; bookingId?: string }
+  | { kind: 'task'; taskId?: string }
+  | { kind: 'person'; memberId: string }
+  | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' };
+
+const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
+const STAGE_COLOR: Record<string, string> = {
+  creative: 'bg-blue-500/15 text-blue-800 dark:text-blue-200 border-blue-500',
+  mix: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-500',
+  revise: 'bg-purple-500/15 text-purple-800 dark:text-purple-200 border-purple-500',
+  internal: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500',
+};
+const chip = 'text-[10px] font-bold rounded-full px-1.5 py-0.5 whitespace-nowrap';
+const PTO_STRIPES = 'bg-[repeating-linear-gradient(-45deg,transparent,transparent_6px,rgb(128_128_128/.18)_6px,rgb(128_128_128/.18)_8px)]';
+
+export const shortDay = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+
+export const PlannerPage: React.FC<{ uid: string; email: string; access: OpsAccess; titles: OpsContent[] }> = ({ uid, email, access, titles }) => {
+  const planner = canSeeLeadership(access);
+  const data = useBoard(planner, email);
+  const t = useT();
+  if (data.error) return <Banner tone="error">{t(data.error)}</Banner>;
+  if (!data.loaded) return <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>;
+  return planner
+    ? <PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} />
+    : <MySchedule bookings={data.board.bookings} />;
+};
+
+const useWeek = () => {
+  const [monday, setMonday] = useState(() => mondayOf(todayInVietnam()));
+  return { monday, move: (n: number) => setMonday(m => addDays(m, n * 7)), today: () => setMonday(mondayOf(todayInVietnam())) };
+};
+
+const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
+  const t = useT();
+  return (
+    <div className="flex items-center gap-2">
+      <button onClick={() => week.move(-1)} aria-label={t('Previous week')} className={secondaryBtn}><ChevronLeft className="w-4 h-4" /></button>
+      <button onClick={week.today} className={secondaryBtn}>{t('Today')}</button>
+      <button onClick={() => week.move(1)} aria-label={t('Next week')} className={secondaryBtn}><ChevronRight className="w-4 h-4" /></button>
+      <b className="text-sm text-gray-800 whitespace-nowrap">{shortDay(week.monday)} – {shortDay(addDays(week.monday, 6))} · {addDays(week.monday, 6).slice(0, 4)}</b>
+    </div>
+  );
+};
+
+export const MySchedule: React.FC<{ bookings: Booking[] }> = ({ bookings }) => {
+  const t = useT();
+  const week = useWeek();
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => !isWeekend(d) || bookings.some(b => b.date === d));
+  return (
+    <div className="space-y-4">
+      <header className="space-y-1">
+        <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t('My schedule')}</h1>
+        <p className="text-sm text-gray-600">{t('Only your confirmed bookings and internal work. Official production bookings live on the Production Tracker.')}</p>
+      </header>
+      <WeekNav week={week} />
+      {days.map(date => {
+        const mine = bookings.filter(b => b.date === date);
+        return (
+          <section key={date} className={card}>
+            <h2 className="text-sm font-bold text-gray-800">{shortDay(date)}</h2>
+            {mine.length === 0 ? <p className="text-sm text-gray-500 mt-1">{t('Nothing confirmed.')}</p> : (
+              <ul className="mt-2 space-y-1.5">
+                {mine.map(b => (
+                  <li key={b.id} className={`rounded-xl border px-3 py-2 text-sm ${STAGE_COLOR[b.stage]}`}>
+                    <b>{b.title} {b.label}</b> · {t(STAGE_LABEL[b.stage])} · {hours(b.minutes)} · {t(STATE_LABEL[b.state])}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+};
+
+type BoardProps = ReturnType<typeof useBoard> & { uid: string; email: string; titles: OpsContent[] };
+
+export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, titles }) => {
+  const t = useT();
+  const { language } = useLanguage();
+  const week = useWeek();
+  const [filters, setFilters] = useState({ person: '', q: '', stage: '', state: '', source: '' });
+  const [weekend, setWeekend] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [open, setOpen] = useState<Open | null>(null);
+  const [undo, setUndo] = useState<Undo[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const run: Run = async (action, plan, reason) => {
+    setBusy(true); setError('');
+    try {
+      const u = await commit({ uid, email }, action, plan, reason);
+      if (u.writes.length) setUndo(s => [...s.slice(-19), u]);
+      return true;
+    } catch (e) {
+      setError(e instanceof PlanError ? e.message : friendlyError(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doUndo = async () => {
+    const last = undo[undo.length - 1];
+    if (!last) return;
+    setBusy(true); setError('');
+    try { await commit({ uid, email }, `Undo: ${last.label}`, undoWrites(last)); }
+    catch (e) { setError(e instanceof PlanError ? e.message : friendlyError(e)); }
+    finally { setUndo(s => s.slice(0, -1)); setBusy(false); }
+  };
+  useEffect(() => { if (selected && !board.tasks.some(x => x.id === selected)) setSelected(''); }, [board.tasks, selected]);
+
+  const days = Array.from({ length: weekend ? 7 : 5 }, (_, i) => addDays(week.monday, i));
+  const q = deaccent(filters.q.trim());
+  const matches = (x: { title: string; label: string; stage: string }) =>
+    (!q || deaccent(`${x.title} ${x.label}`).includes(q)) && (!filters.stage || x.stage === filters.stage);
+  const shownBookings = board.bookings.filter(b => matches(b) && (!filters.state || b.state === filters.state) && (!filters.source || b.source === filters.source));
+  const people = board.people.filter(p => !filters.person || p.id === filters.person);
+  const backlog = board.tasks.filter(matches).map(task => ({ task, group: backlogGroup(board, task) })).filter(x => x.group)
+    .sort((a, b) => (effectiveDue(a.task) || '9999').localeCompare(effectiveDue(b.task) || '9999') || a.task.title.localeCompare(b.task.title));
+  const demand = mixDemand(board, week.monday, addDays(week.monday, 6));
+  const conflicts = latest ? reconcile(board, latest.rows).conflicts : [];
+  const conflictIds = new Set(conflicts.flatMap(c => c.candidates.map(b => b.id)));
+  const pending = pendingChanges(board).length, queue = trackerQueue(board).length;
+  const stale = !latest || Date.now() - Date.parse(latest.dataUpdatedAt || latest.importedAt) > 24 * 3600 * 1000;
+
+  const drop = (e: React.DragEvent, memberId: string, date: string) => {
+    e.preventDefault();
+    const [kind, id] = e.dataTransfer.getData('text/plain').split(':');
+    const b = board.bookings.find(x => x.id === id);
+    if (kind === 'booking' && b) setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId, date });
+    if (kind === 'task') setOpen({ kind: 'allocate', taskId: id, memberId, date });
+  };
+  const drag = (value: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', value); e.dataTransfer.effectAllowed = 'move'; };
+  const filter = (k: keyof typeof filters) => (e: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => setFilters(f => ({ ...f, [k]: e.target.value }));
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-end gap-3">
+        <div className="mr-auto">
+          <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t('Resource Planner')}</h1>
+          <p className="text-sm text-gray-600">{t('Try out the schedule here. Official production bookings are made on the Production Tracker.')}</p>
+        </div>
+        <button onClick={doUndo} disabled={!undo.length || busy} className={`${secondaryBtn} disabled:opacity-50`}><Undo2 className="w-4 h-4 inline mr-1" />{t('Undo')}</button>
+        <button onClick={() => setOpen({ kind: 'deadlines' })} className={secondaryBtn}>{t('Import deadlines')}</button>
+        <button onClick={() => setOpen({ kind: 'snapshot' })} className={secondaryBtn}>{t('Import Tracker snapshot')}</button>
+        <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review changes')} ({pending + queue + conflicts.length})</button>
+        <button onClick={() => setOpen({ kind: 'task' })} className={primaryBtn}>＋ {t('New task')}</button>
+      </header>
+
+      {error && <Banner tone="error">{t(error)}</Banner>}
+      {stale && (
+        <Banner>{latest
+          ? t('Tracker data is old: last updated {date}. Import a fresh snapshot before relying on free time.', { date: new Date(latest.dataUpdatedAt || latest.importedAt).toLocaleString() })
+          : t('No Tracker snapshot yet, so booked and free time may be incomplete.')}</Banner>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <WeekNav week={week} />
+        <label className="text-xs font-semibold text-gray-600 flex items-center gap-1.5"><input type="checkbox" checked={weekend} onChange={e => setWeekend(e.target.checked)} />{t('Weekend')}</label>
+        <span className="flex-1" />
+        <input type="search" aria-label={t('Search title')} placeholder={t('Search title')} value={filters.q} onChange={filter('q')} className={`${input} !w-40`} />
+        <select aria-label={t('Person')} value={filters.person} onChange={filter('person')} className={`${input} !w-auto`}>
+          <option value="">{t('Everyone')}</option>{board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <select aria-label={t('Stage')} value={filters.stage} onChange={filter('stage')} className={`${input} !w-auto`}>
+          <option value="">{t('All stages')}</option>{STAGES.map(s => <option key={s} value={s}>{t(STAGE_LABEL[s])}</option>)}
+        </select>
+        <select aria-label={t('Status')} value={filters.state} onChange={filter('state')} className={`${input} !w-auto`}>
+          <option value="">{t('All statuses')}</option>{Object.entries(STATE_LABEL).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}
+        </select>
+        <select aria-label={t('Source')} value={filters.source} onChange={filter('source')} className={`${input} !w-auto`}>
+          <option value="">{t('All sources')}</option><option value="hub">{t('Audio Hub')}</option><option value="tracker">{t('Tracker')}</option>
+        </select>
+      </div>
+      <p className="text-xs font-semibold text-gray-600">
+        {t('Mix/Master this week: {booked} booked · {unbooked} still unbooked and due by Sunday', { booked: hours(demand.booked), unbooked: hours(demand.unbooked) })}
+      </p>
+
+      <div className="grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)] items-start">
+        <aside className={`${card} !p-3 space-y-3 max-h-[45vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Backlog')}>
+          <p className="text-xs text-gray-500">{selected ? t('Now choose a day in the calendar.') : t('Drag a task onto a day, or select it and then choose a day.')}</p>
+          {GROUPS.map(([group, label]) => {
+            const items = backlog.filter(x => x.group === group);
+            return (
+              <div key={group}>
+                <h2 className="text-xs font-bold text-gray-700 uppercase tracking-wide">{t(label)} ({items.length})</h2>
+                <ul className="mt-1.5 space-y-1.5">
+                  {items.map(({ task }) => (
+                    <TaskCard key={task.id} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
+                      onEdit={() => setOpen({ kind: 'task', taskId: task.id })} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </aside>
+
+        <div className={`${card} !p-0 overflow-x-auto`}>
+          <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 190 + days.length * 130 }}>
+            <thead>
+              <tr>
+                <th scope="col" className="sticky left-0 z-10 w-44 bg-page text-left p-2 border-b border-r">{t('Team')} · {people.length}</th>
+                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {people.map(p => {
+                const loads = days.map(d => dayLoad(board, p, d));
+                const booked = loads.reduce((s, l) => s + l.booked, 0), cap = loads.reduce((s, l) => s + l.capacity, 0);
+                const unknown = days.filter((d, i) => loads[i].capacity > 0 && !board.days.some(x => x.id === dayId(p.id, d))).length;
+                return (
+                  <tr key={p.id}>
+                    <th scope="row" className="sticky left-0 z-10 bg-page text-left align-top p-2 border-b border-r font-normal">
+                      <button onClick={() => setOpen({ kind: 'person', memberId: p.id })} className="font-bold text-sm text-gray-900 text-left hover:underline">{p.name}</button>
+                      <span className="block text-gray-500">{p.primaryStage === 'mix' ? t('Engineer · Mix + Creative') : t('Creative')}</span>
+                      <span className={`block font-semibold ${booked > cap ? 'text-ember' : 'text-gray-700'}`}>{hours(booked)} / {hours(cap)}</span>
+                      <progress value={booked} max={cap || 1} aria-label={t('Booked hours for {name}', { name: p.name })} className="w-full h-1.5 accent-brand" />
+                      <span className="block text-gray-500">{unknown ? t('{count} days unconfirmed', { count: unknown }) : t('{hours} unbooked', { hours: hours(Math.max(0, cap - booked)) })}</span>
+                    </th>
+                    {days.map((date, i) => {
+                      const load = loads[i];
+                      const mine = shownBookings.filter(b => b.memberId === p.id && b.date === date);
+                      return (
+                        <td key={date} className={`align-top p-1.5 border-b border-r h-24 ${load.status === 'pto' ? PTO_STRIPES : ''}`}
+                          onDragOver={e => e.preventDefault()} onDrop={e => drop(e, p.id, date)}>
+                          <button
+                            disabled={!selected}
+                            onClick={() => setOpen({ kind: 'allocate', taskId: selected, memberId: p.id, date })}
+                            aria-label={t('{name}, {date}: place the selected task', { name: p.name, date: shortDay(date) })}
+                            className={`w-full text-left rounded-md px-1 py-0.5 font-semibold enabled:hover:bg-sky enabled:ring-1 enabled:ring-brand/40 ${load.over ? 'text-ember' : 'text-gray-500'}`}>
+                            {load.status === 'pto' ? 'PTO'
+                              : load.status === 'off' ? t('Not planned')
+                              : load.over ? t('{hours} over', { hours: hours(load.over) })
+                              : load.status === 'unknown' ? t('Unknown')
+                              : load.status === 'free' ? t('Free {hours}', { hours: hours(load.free) })
+                              : t('{hours} left', { hours: hours(load.free) })}
+                          </button>
+                          <span className="flex gap-1">
+                            {load.wfh && <span className={`${chip} bg-sky text-navy`}>WFH</span>}
+                            {load.pto > 0 && load.status !== 'pto' && <span className={`${chip} bg-rose text-ember`}>PTO {hours(load.pto)}</span>}
+                          </span>
+                          {mine.map(b => (
+                            <button key={b.id} draggable={!b.locked && !b.removal} onDragStart={drag(`booking:${b.id}`)}
+                              onClick={() => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
+                              className={`mt-1 block w-full text-left rounded-lg px-1.5 py-1 border ${STAGE_COLOR[b.stage]} ${b.state === 'draft' ? 'border-dashed' : 'border-solid'} ${b.removal ? 'line-through opacity-60' : ''}`}>
+                              <span className="block font-bold truncate">{b.locked && <Lock aria-label={t('Locked')} className="w-3 h-3 inline mr-0.5" />}{b.title} {b.label}</span>
+                              <span className="block">{t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}</span>
+                              <span className="block opacity-80">{b.scope === 'internal' ? `${t('Internal work')} · ` : ''}{t(b.removal ? 'To be removed' : STATE_LABEL[b.state])}</span>
+                              {conflictIds.has(b.id) && <span className={`${chip} bg-rose text-ember`}>{t('Conflict')}</span>}
+                            </button>
+                          ))}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!people.length && <p className="p-4 text-sm text-gray-600">{t('No active members. An Audio Hub admin adds them on the Access page.')}</p>}
+        </div>
+      </div>
+
+      {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
+        onClose={() => { setOpen(null); setSelected(''); setError(''); }} />}
+      {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'review' && <ReviewDialog board={board} latest={latest} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+    </div>
+  );
+};
+
+const TaskCard: React.FC<{
+  board: Board; task: Task; selected: boolean; busy: boolean; run: Run;
+  onSelect: () => void; onEdit: () => void; onDrag: (e: React.DragEvent) => void;
+}> = ({ board, task, selected, busy, run, onSelect, onEdit, onDrag }) => {
+  const t = useT();
+  const due = effectiveDue(task);
+  const warnings = taskWarnings(board, task);
+  const creative = task.stage === 'mix' ? creativeOf(board, task) : undefined;
+  const hasMix = task.stage === 'creative' && !!mixOf(board, task);
+  const change = (label: string, patch: Partial<Task>) => run(label, b => [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...patch })]);
+  return (
+    <li className={`rounded-xl border p-2 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
+      <button draggable onDragStart={onDrag} onClick={onSelect} aria-pressed={selected} className="w-full text-left cursor-grab">
+        <span className="block font-bold text-sm">{task.title} {task.label}</span>
+        <span className="block">{t(STAGE_LABEL[task.stage])} · {t('{left} of {total} left', { left: hours(remaining(board, task)), total: hours(task.estimatedMinutes) })}</span>
+        <span className="block">{due ? t('Due {date}', { date: shortDay(due) }) : t('No due date')}</span>
+        {creative && <span className="block">{t(handoffReady(board, task) ? 'Ready: handoff confirmed' : 'Waiting for Creative handoff')}</span>}
+        {warnings.map(w => <span key={w} className="block text-ember font-semibold">⚠ {t(w)}</span>)}
+      </button>
+      <span className="flex flex-wrap gap-2 mt-1 font-semibold underline">
+        <button onClick={onEdit}>{t('Edit')}</button>
+        {hasMix && (task.handoffVersion === task.version
+          ? <button disabled={busy} onClick={() => change('New Creative version', { version: task.version + 1 })}>{t('New version (v{n})', { n: task.version + 1 })}</button>
+          : <button disabled={busy} onClick={() => change('Confirm handoff', { handoffVersion: task.version })}>{t('Confirm handoff v{n}', { n: task.version })}</button>)}
+      </span>
+    </li>
+  );
+};
