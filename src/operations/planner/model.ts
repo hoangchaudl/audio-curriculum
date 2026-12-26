@@ -37,7 +37,10 @@ export interface Task {
   version: number; // Creative delivery version
   handoffVersion: number; // version whose handoff was confirmed; 0 = none
   genreTags: string[];
+  sheet?: SheetInfo; // shown beside the task; none of it sets a deadline
 }
+
+export interface SheetInfo { pod: string; voiceReady: string; externalCr1: string; final: string; batch: string }
 
 export interface Booking {
   id: string;
@@ -228,6 +231,34 @@ export const checkAllocation = (board: Board, a: Allocation) => {
   return { errors, soft, notes };
 };
 
+// ----- actual time -----
+// plannerTimeLogs/{id}: one work session, written only by the person who did it.
+export type LogType = 'production' | 'revision';
+export interface TimeLog {
+  id: string; bookingId: string; taskId: string; memberId: string;
+  title: string; label: string; stage: Stage; // as booked when the time was logged
+  workDate: string; minutes: number; type: LogType; reason: string; blocker: string;
+}
+// null = nothing logged, which is not the same as 0.
+export const loggedMinutes = (logs: TimeLog[]) => (logs.length ? logs.reduce((s, l) => s + l.minutes, 0) : null);
+export const withActuals = (tasks: Task[], logs: TimeLog[]): Task[] =>
+  tasks.map(t => ({ ...t, actualMinutes: loggedMinutes(logs.filter(l => l.taskId === t.id)) }));
+
+export type LogGroup = 'task' | 'member' | 'stage' | 'week';
+export interface LogTotal { key: string; label: string; minutes: number; revision: number; estimate: number | null }
+export const summariseLogs = (logs: TimeLog[], by: LogGroup, tasks: Task[], people: Person[]): LogTotal[] => {
+  const out = new Map<string, LogTotal>();
+  for (const l of logs) {
+    const key = by === 'task' ? l.taskId : by === 'member' ? l.memberId : by === 'stage' ? l.stage : mondayOf(l.workDate);
+    const label = by === 'task' ? `${l.title} ${l.label} · ${STAGE_LABEL[l.stage]}` : by === 'member' ? people.find(p => p.id === key)?.name ?? key : by === 'stage' ? STAGE_LABEL[l.stage] : key;
+    const row = out.get(key) ?? { key, label, minutes: 0, revision: 0, estimate: by === 'task' ? tasks.find(t => t.id === key)?.estimatedMinutes ?? null : null };
+    row.minutes += l.minutes;
+    if (l.type === 'revision') row.revision += l.minutes;
+    out.set(key, row);
+  }
+  return [...out.values()].sort((a, b) => (by === 'week' ? b.key.localeCompare(a.key) : a.label.localeCompare(b.label, 'vi')));
+};
+
 // ----- writes -----
 export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots';
 export interface Write { col: Col; id: string; data: object | null }
@@ -295,7 +326,7 @@ export const formatChanges = (bookings: Booking[], people: Person[]) => bookings
 // ----- tasks -----
 export interface NewTask {
   title: string; titleId?: string; kind: Kind; label: string; stage: Stage; estimatedMinutes: number;
-  due?: string; sheetDue?: string; dueReason?: string; scope?: Task['scope']; genreTags?: string[];
+  due?: string; sheetDue?: string; dueReason?: string; scope?: Task['scope']; genreTags?: string[]; sheet?: SheetInfo;
 }
 export const deliverableIdOf = (titleId: string, kind: Kind, label: string) => [titleId, kind, slug(label) || 'all'].join('.');
 export const taskIdOf = (titleId: string, kind: Kind, label: string, stage: Stage) => `${deliverableIdOf(titleId, kind, label)}.${stage}`;
@@ -308,7 +339,7 @@ export const makeTask = (n: NewTask): Task => {
     stage: n.stage, scope: n.scope ?? (n.stage === 'internal' ? 'internal' : 'production'),
     estimatedMinutes: n.estimatedMinutes, actualMinutes: null,
     due: n.due ?? '', sheetDue: n.sheetDue ?? '', trackerDue: '', dueReason: n.dueReason ?? '',
-    assetsReady: n.stage !== 'creative', version: 1, handoffVersion: 0, genreTags: n.genreTags ?? [],
+    assetsReady: n.stage !== 'creative', version: 1, handoffVersion: 0, genreTags: n.genreTags ?? [], ...(n.sheet ? { sheet: n.sheet } : {}),
   };
 };
 
@@ -321,7 +352,7 @@ export const addTasks = (board: Board, tasks: NewTask[], mixMinutes = 0): Write[
     if (!slug(n.title)) throw new PlanError('Add a title.');
     if (!(n.estimatedMinutes > 0) || n.estimatedMinutes % 15) throw new PlanError('Hours must be positive, in 15 minute steps.');
     add(makeTask(n));
-    if (mixMinutes > 0 && n.stage === 'creative') add(makeTask({ ...n, stage: 'mix', estimatedMinutes: mixMinutes, due: '', sheetDue: '', dueReason: '' }));
+    if (mixMinutes > 0 && n.stage === 'creative') add(makeTask({ ...n, stage: 'mix', estimatedMinutes: mixMinutes, due: '', sheetDue: '', dueReason: '', sheet: undefined }));
   }
   if (!out.length) throw new PlanError('These tasks already exist.');
   return out.map(putTask);

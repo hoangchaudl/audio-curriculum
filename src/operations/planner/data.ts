@@ -2,10 +2,10 @@
 // the board from the server, computes the writes, and applies them only if the
 // board version is still the one it read.
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { auth, db } from '../../firebase';
 import { friendlyError, useOpsMembers } from '../data';
-import { Board, Booking, Col, Day, PersonSettings, PlanError, Task, Write, planningPeople } from './model';
+import { Board, Booking, Col, Day, PersonSettings, PlanError, Task, TimeLog, Write, planningPeople, withActuals } from './model';
 import type { Snapshot } from './imports';
 
 type Slice<T> = { items: T[]; loaded: boolean; error: string | null };
@@ -16,7 +16,9 @@ const useList = <T,>(name: string, enabled: boolean, mineOnly?: string): Slice<T
     if (!enabled) return;
     const col = collection(db, name);
     // Members may only query their own confirmed bookings (firestore.rules).
-    const q = mineOnly !== undefined ? query(col, where('memberId', '==', mineOnly), where('visible', '==', true)) : col;
+    const q = mineOnly === undefined ? col
+      : name === 'plannerBookings' ? query(col, where('memberId', '==', mineOnly), where('visible', '==', true))
+      : query(col, where('memberId', '==', mineOnly));
     return onSnapshot(q,
       snap => setState({ items: snap.docs.map(d => ({ ...d.data(), id: d.id }) as T), loaded: true, error: null }),
       err => { console.error(`Planner: ${name}`, err); setState({ items: [], loaded: true, error: friendlyError(err) }); });
@@ -31,15 +33,18 @@ export const useBoard = (planner: boolean, email: string) => {
   const days = useList<Day>('plannerDays', planner);
   const settings = useList<PersonSettings>('plannerPeople', planner);
   const snapshots = useList<Snapshot>('plannerSnapshots', planner);
+  // Members may only query their own log (firestore.rules).
+  const logs = useList<TimeLog>('plannerTimeLogs', true, planner ? undefined : email);
   const members = useOpsMembers(planner);
-  const all = [tasks, bookings, days, settings, snapshots];
+  const all = [tasks, bookings, days, settings, snapshots, logs];
   const board: Board = useMemo(() => ({
-    tasks: tasks.items, bookings: bookings.items, days: days.items,
+    // actualMinutes is derived here; writes start from fetchBoard(), so it is never stored.
+    tasks: withActuals(tasks.items, logs.items), bookings: bookings.items, days: days.items,
     people: planningPeople(members.items, settings.items, bookings.items),
-  }), [tasks.items, bookings.items, days.items, members.items, settings.items]);
+  }), [tasks.items, bookings.items, days.items, members.items, settings.items, logs.items]);
   const latest = useMemo(() => [...snapshots.items].sort((a, b) => b.importedAt.localeCompare(a.importedAt))[0], [snapshots.items]);
   return {
-    board, latest,
+    board, latest, logs: logs.items,
     loaded: all.every(s => s.loaded) && (!planner || members.loaded),
     error: all.find(s => s.error)?.error ?? (planner ? members.error : null),
   };
@@ -71,6 +76,8 @@ export const commit = async (
     const rev = (await getDocFromServer(meta)).data()?.rev ?? 0;
     const board = await fetchBoard();
     const writes = plan(board);
+    // Nothing to change: no version bump and no audit entry.
+    if (!writes.length) return { label: action, writes: [], expect: [] };
     // A booking is at most a few documents; imports stay far below Firestore's 500 writes per transaction.
     if (writes.length > 450) throw new PlanError('Too many rows at once. Import in smaller batches.');
     const applied = await runTransaction(db, async tx => {
@@ -104,3 +111,32 @@ export const undoWrites = (u: Undo) => (board: Board): Write[] => {
   if (changed) throw new PlanError('Someone changed this since. Nothing was undone.');
   return u.writes;
 };
+
+// plannerMeta/sheet: when the deadline sheet was last read and applied, and the
+// title aliases a planner approved. Written only as part of an apply.
+export interface SheetMeta { readAt?: string; appliedAt?: string; appliedBy?: string; aliases?: Record<string, string> }
+export const useSheetMeta = () => {
+  const [meta, setMeta] = useState<SheetMeta>({});
+  useEffect(() => onSnapshot(doc(db, 'plannerMeta', 'sheet'),
+    snap => setMeta(snap.data() ?? {}),
+    err => console.error('Planner: sheet metadata', err)), []);
+  return meta;
+};
+export const saveSheetMeta = (meta: SheetMeta) => setDoc(doc(db, 'plannerMeta', 'sheet'), { ...meta, appliedBy: auth.currentUser?.email ?? '' }, { merge: true });
+
+// Time logs are the member's own documents, outside the board version: they
+// never change capacity, so there is nothing to conflict with.
+export type LogInput = Pick<TimeLog, 'workDate' | 'minutes' | 'type' | 'reason' | 'blocker'>;
+// `id` is fixed when the form opens, so saving the same form twice stays one session.
+export const saveLog = (id: string, from: Booking | TimeLog, memberId: string, input: LogInput) => {
+  const ref = doc(db, 'plannerTimeLogs', id);
+  const values = { workDate: input.workDate, minutes: input.minutes, type: input.type, reason: input.reason.trim(), blocker: input.blocker.trim() };
+  return runTransaction(db, async tx => {
+    if ((await tx.get(ref)).exists()) tx.update(ref, { ...values, updatedAt: serverTimestamp() });
+    else tx.set(ref, {
+      id, bookingId: 'bookingId' in from ? from.bookingId : from.id, taskId: from.taskId, memberId,
+      title: from.title, label: from.label, stage: from.stage, ...values, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+};
+export const deleteLog = (id: string) => deleteDoc(doc(db, 'plannerTimeLogs', id));
