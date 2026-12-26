@@ -6,7 +6,7 @@ import type { OpsContent } from '../model';
 import { Banner } from '../pages';
 import {
   Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
-  allocated, approve, checkAllocation, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
+  allocated, allocateDays, approve, checkDays, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
   pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
 } from './model';
 import {
@@ -16,6 +16,7 @@ import {
 import type { Run } from './Planner';
 import { ExperiencePanel } from './Experience';
 import { Library, findTitle } from './library';
+import type { Slot } from './matching';
 import { DeadlineSheet } from './DeadlineSheet';
 
 // The team's Production Tracker: official bookings are made there, by hand for now.
@@ -48,8 +49,9 @@ const Lines: React.FC<{ items: string[]; tone: string }> = ({ items, tone }) => 
   return items.length ? <ul className={`text-xs font-semibold ${tone}`}>{items.map(x => <li key={x}>⚠ {t(x)}</li>)}</ul> : null;
 };
 
-export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: string; date?: string; bookingId?: string; defaultDate: string; library: Library }> = (
-  { board, run, busy, error, onClose, taskId, memberId, date, bookingId, defaultDate, library },
+type Prefill = { role?: Booking['role']; plan?: Slot[] }; // from Suggest PIC
+export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; memberId?: string; date?: string; bookingId?: string; defaultDate: string; library: Library }> = (
+  { board, run, busy, error, onClose, taskId, memberId, date, bookingId, defaultDate, library, role: suggestedRole, plan },
 ) => {
   const t = useT();
   const task = board.tasks.find(x => x.id === taskId);
@@ -58,12 +60,14 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
   const [when, setWhen] = useState(date ?? old?.date ?? defaultDate);
   const [hrs, setHrs] = useState(() => {
     if (old) return String(old.minutes / 60);
+    if (plan?.length) return String(plan[0].minutes / 60);
     const p = board.people.find(x => x.id === who);
     const left = task ? remaining(board, task) : 0;
     const free = p ? dayLoad(board, p, when).free : 0;
     return String((Math.min(left, free || left) || 15) / 60);
   });
-  const [role, setRole] = useState<Booking['role']>(old?.role ?? 'primary');
+  const [role, setRole] = useState<Booking['role']>(old?.role ?? suggestedRole ?? 'primary');
+  const [later, setLater] = useState(() => (plan ?? []).slice(1).map(s => ({ date: s.date, hrs: String(s.minutes / 60) })));
   const [reason, setReason] = useState('');
 
   const done = async (ok: Promise<boolean>) => { if (await ok) onClose(); };
@@ -71,7 +75,13 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
 
   // A booking whose task isn't on the board (imported from the Tracker) can only be locked or removed.
   const a = { bookingId, taskId, memberId: who, date: when, minutes: Math.round(Number(hrs) * 60), role };
-  const check = task ? checkAllocation(board, a) : { errors: [], soft: [], notes: [] };
+  // The other suggested days only stand while the person and first day are the suggested ones.
+  const suggested = !!plan?.length && who === memberId && when === date;
+  const list = [a, ...(suggested ? later.filter(x => Number(x.hrs) > 0).map(x => ({ ...a, date: x.date, minutes: Math.round(Number(x.hrs) * 60) })) : [])];
+  const check = task ? checkDays(board, list) : { errors: [], soft: [], notes: [] };
+  const person = board.people.find(p => p.id === who);
+  const moved = suggested && person ? plan!.map(s => ({ ...s, now: dayLoad(board, person, s.date).free })).filter(s => s.now - (s.now % 15) !== s.free) : [];
+  const toPlace = task ? Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId) - list.reduce((s, x) => s + x.minutes, 0)) : 0;
   const blocked = !task || check.errors.length > 0 || (check.soft.length > 0 && !reason.trim());
 
   return (
@@ -85,7 +95,7 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
           <button disabled={busy} className={secondaryBtn} onClick={() => run('Unlock booking', b => setLocked(b, old.id, false))}>{t('Unlock')}</button>
         </>
       ) : (
-        <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (!blocked) done(run(old ? 'Move booking' : 'Allocate', b => allocate(b, a, reason), reason)); }}>
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (!blocked) done(run(old ? 'Move booking' : 'Allocate', b => allocateDays(b, list, reason), reason)); }}>
           {task && <>
             <Field label={t('Assign to')}>
               <select value={who} onChange={e => setWho(e.target.value)} className={input}>
@@ -101,11 +111,25 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
                 <option value="primary">{t('Primary PIC')}</option><option value="support">{t('Support')}</option>
               </select>
             </Field>
+            {suggested && later.length > 0 && (
+              <fieldset className="space-y-1.5 border rounded-xl p-2">
+                <legend className="text-xs font-bold text-gray-600">{t('Also save these days as drafts (0 hours skips a day)')}</legend>
+                {later.map((x, i) => (
+                  <label key={x.date} className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="mr-auto">{x.date}</span>
+                    <input type="number" min={0} step={0.25} value={x.hrs} aria-label={t('Hours on {date}', { date: x.date })} className={`${input} !w-24`}
+                      onChange={e => setLater(l => l.map((y, j) => (j === i ? { ...y, hrs: e.target.value } : y)))} />
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {suggestedRole && toPlace > 0 && <p className="text-xs font-semibold text-gray-600">{t('{hours} will still be unplaced after saving.', { hours: hours(toPlace) })}</p>}
+            {moved.map(s => <p key={s.date} className="text-xs font-semibold text-ember">⚠ {t('The schedule changed: free time on {date} was {before}, now {after}.', { date: s.date, before: hours(s.free), after: hours(s.now) })}</p>)}
             <Lines items={check.errors} tone="text-ember" />
             <Lines items={check.soft} tone="text-ember" />
             <Lines items={check.notes} tone="text-gray-600" />
             {check.soft.length > 0 && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
-            <button type="submit" disabled={busy || blocked} className={`${primaryBtn} disabled:opacity-50`}>{t(busy ? 'Saving…' : 'Save draft')}</button>
+            <button type="submit" disabled={busy || blocked} className={`${primaryBtn} disabled:opacity-50`}>{busy ? t('Saving…') : list.length > 1 ? t('Save {count} drafts', { count: list.length }) : t('Save draft')}</button>
           </>}
         </form>
       )}

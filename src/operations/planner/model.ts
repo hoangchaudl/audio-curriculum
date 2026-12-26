@@ -291,6 +291,21 @@ export const allocate = (board: Board, a: Allocation, reason = ''): Write[] => {
   return old && old.state !== 'draft' ? [put({ ...old, removal: 'draft' }), put(next)] : [put(next)];
 };
 
+// Several new days of one task, each checked on top of the ones before, so they are saved together or not at all.
+const planned = (board: Board, a: Allocation, i: number): Board => ({
+  ...board,
+  bookings: [...board.bookings, { ...a, id: `planned-${i}`, stage: board.tasks.find(t => t.id === a.taskId)?.stage, removal: '' } as Booking],
+});
+export const checkDays = (board: Board, list: Allocation[]) => {
+  const all = list.reduce((s, a, i) => {
+    const c = checkAllocation(s.board, a);
+    return { board: planned(s.board, a, i), errors: [...s.errors, ...c.errors], soft: [...s.soft, ...c.soft], notes: [...s.notes, ...c.notes] };
+  }, { board, errors: [] as string[], soft: [] as string[], notes: [] as string[] });
+  return { errors: [...new Set(all.errors)], soft: [...new Set(all.soft)], notes: [...new Set(all.notes)] };
+};
+export const allocateDays = (board: Board, list: Allocation[], reason = ''): Write[] =>
+  list.flatMap((a, i) => allocate(list.slice(0, i).reduce(planned, board), a, reason));
+
 export const unallocate = (board: Board, id: string): Write[] => {
   const b = booking(board, id);
   if (b.locked) throw new PlanError('This booking is locked. Unlock it first.');

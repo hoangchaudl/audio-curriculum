@@ -16,13 +16,16 @@ import {
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
 import { useLibrary } from './libraryData';
+import type { Candidate } from './matching';
+import { SuggestDialog } from './SuggestDialog';
 import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog } from './dialogs';
 import { LogDialog, LogSummary } from './TimeLogs';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
 
 type Open =
-  | { kind: 'allocate'; taskId: string; memberId?: string; date?: string; bookingId?: string }
+  | { kind: 'allocate'; taskId: string; memberId?: string; date?: string; bookingId?: string; role?: Booking['role']; plan?: Candidate['slots'] }
+  | { kind: 'suggest'; taskId: string }
   | { kind: 'task'; taskId?: string }
   | { kind: 'person'; memberId: string }
   | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' };
@@ -249,7 +252,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 <ul className="mt-1.5 space-y-1.5">
                   {items.map(({ task }) => (
                     <TaskCard key={task.id} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
-                      onEdit={() => setOpen({ kind: 'task', taskId: task.id })} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
+                      onEdit={() => setOpen({ kind: 'task', taskId: task.id })}
+                      onSuggest={() => { setSelected(task.id); setOpen({ kind: 'suggest', taskId: task.id }); }} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
                   ))}
                 </ul>
               </div>
@@ -327,6 +331,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
               <h2 className="font-bold text-sm text-gray-900 mr-auto">{task.title} {task.label}</h2>
               <button className="text-xs font-semibold underline" onClick={() => setHidePanel(true)}>{t('Hide')}</button>
             </div>
+            <button className={`${primaryBtn} w-full`} onClick={() => setOpen({ kind: 'suggest', taskId: task.id })}>{t('Suggest PIC')}</button>
             {history.error ? <Banner tone="error">{t(history.error)}</Banner>
               : !history.loaded ? <p role="status" className="text-xs text-gray-500">{t('Loading…')}</p>
               : <ExperiencePanel library={library} task={task} people={board.people} onPick={memberId => setOpen({ kind: 'allocate', taskId: task.id, memberId })} />}
@@ -336,6 +341,12 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 
       {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} library={library} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
         onClose={() => { setOpen(null); setSelected(''); setError(''); }} />}
+      {open?.kind === 'suggest' && <SuggestDialog key={open.taskId} board={board} taskId={open.taskId} latest={latest} conflictIds={conflictIds}
+        library={history.loaded && !history.error && (library.titles.length || library.credits.length) ? library : null} libraryLoaded={history.loaded} importedAt={history.last?.at}
+        onClose={() => setOpen(null)}
+        onPreview={(c: Candidate) => setOpen({
+          kind: 'allocate', taskId: open.taskId, memberId: c.person.id, date: c.slots[0].date, plan: c.slots, role: c.covered < c.need ? 'support' : 'primary',
+        })} />}
       {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} library={library} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }}
@@ -349,8 +360,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 
 const TaskCard: React.FC<{
   board: Board; task: Task; selected: boolean; busy: boolean; run: Run;
-  onSelect: () => void; onEdit: () => void; onDrag: (e: React.DragEvent) => void;
-}> = ({ board, task, selected, busy, run, onSelect, onEdit, onDrag }) => {
+  onSelect: () => void; onEdit: () => void; onSuggest: () => void; onDrag: (e: React.DragEvent) => void;
+}> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag }) => {
   const t = useT();
   const due = effectiveDue(task);
   const warnings = taskWarnings(board, task);
@@ -369,6 +380,7 @@ const TaskCard: React.FC<{
       </button>
       <span className="flex flex-wrap gap-2 mt-1 font-semibold underline">
         <button onClick={onEdit}>{t('Edit')}</button>
+        {remaining(board, task) > 0 && <button onClick={onSuggest}>{t('Suggest PIC')}</button>}
         {hasMix && (task.handoffVersion === task.version
           ? <button disabled={busy} onClick={() => change('New Creative version', { version: task.version + 1 })}>{t('New version (v{n})', { n: task.version + 1 })}</button>
           : <button disabled={busy} onClick={() => change('Confirm handoff', { handoffVersion: task.version })}>{t('Confirm handoff v{n}', { n: task.version })}</button>)}
