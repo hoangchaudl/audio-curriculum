@@ -1,0 +1,449 @@
+// Planner dialogs. Native <dialog>: focus trap and Escape come from the browser.
+import React, { useEffect, useRef, useState } from 'react';
+import { input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
+import { useT } from '../language';
+import type { OpsContent } from '../model';
+import { Banner } from '../pages';
+import {
+  Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
+  allocated, approve, checkAllocation, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
+  pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
+} from './model';
+import {
+  DEADLINE_FIELDS, Mapping, Snapshot, TRACKER_FIELDS, TRACKER_TEMPLATE, addAsSeparate, applyDeadlineChanges, applySnapshot,
+  guessMapping, keepTracker, parseTable, readDeadlines, readSnapshot, reconcile,
+} from './imports';
+import type { Run } from './Planner';
+
+// The team's Production Tracker: official bookings are made there, by hand for now.
+export const TRACKER_URL = 'https://tracker-dashboard-opal.vercel.app/operations#cal-dept';
+
+interface Common { board: Board; run: Run; busy: boolean; error: string; onClose: () => void }
+
+const Dialog: React.FC<{ title: string; onClose: () => void; error: string; wide?: boolean; children: React.ReactNode }> = ({ title, onClose, error, wide, children }) => {
+  const t = useT();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} onClose={onClose} aria-label={title}
+      className={`m-auto w-[calc(100%-2rem)] ${wide ? 'max-w-4xl' : 'max-w-md'} max-h-[90vh] rounded-2xl border bg-page text-ink p-5 backdrop:bg-black/50`}>
+      <div className="flex items-start gap-3 mb-3">
+        <h2 className="font-bold text-lg text-gray-900 mr-auto">{title}</h2>
+        <button type="button" onClick={onClose} aria-label={t('Close')} className="w-7 h-7 rounded-full bg-gray-100 text-gray-600 text-xs font-bold">✕</button>
+      </div>
+      {error && <div className="mb-3"><Banner tone="error">{t(error)}</Banner></div>}
+      <div className="space-y-3">{children}</div>
+    </dialog>
+  );
+};
+
+const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <label className="block text-xs font-bold text-gray-600 space-y-1"><span className="block">{label}</span>{children}</label>
+);
+const Lines: React.FC<{ items: string[]; tone: string }> = ({ items, tone }) => {
+  const t = useT();
+  return items.length ? <ul className={`text-xs font-semibold ${tone}`}>{items.map(x => <li key={x}>⚠ {t(x)}</li>)}</ul> : null;
+};
+
+export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: string; date?: string; bookingId?: string; defaultDate: string }> = (
+  { board, run, busy, error, onClose, taskId, memberId, date, bookingId, defaultDate },
+) => {
+  const t = useT();
+  const task = board.tasks.find(x => x.id === taskId);
+  const old = board.bookings.find(x => x.id === bookingId);
+  const [who, setWho] = useState(memberId ?? old?.memberId ?? board.people[0]?.id ?? '');
+  const [when, setWhen] = useState(date ?? old?.date ?? defaultDate);
+  const [hrs, setHrs] = useState(() => {
+    if (old) return String(old.minutes / 60);
+    const p = board.people.find(x => x.id === who);
+    const left = task ? remaining(board, task) : 0;
+    const free = p ? dayLoad(board, p, when).free : 0;
+    return String((Math.min(left, free || left) || 15) / 60);
+  });
+  const [role, setRole] = useState<Booking['role']>(old?.role ?? 'primary');
+  const [reason, setReason] = useState('');
+
+  const done = async (ok: Promise<boolean>) => { if (await ok) onClose(); };
+  const title = old ? `${old.title} ${old.label}` : task ? `${task.title} ${task.label}` : '';
+
+  // A booking whose task isn't on the board (imported from the Tracker) can only be locked or removed.
+  const a = { bookingId, taskId, memberId: who, date: when, minutes: Math.round(Number(hrs) * 60), role };
+  const check = task ? checkAllocation(board, a) : { errors: [], soft: [], notes: [] };
+  const blocked = !task || check.errors.length > 0 || (check.soft.length > 0 && !reason.trim());
+
+  return (
+    <Dialog title={title} onClose={onClose} error={error}>
+      {old && <p className="text-xs font-semibold text-gray-600">{t(old.source === 'tracker' ? 'From the Tracker' : 'Planned in Audio Hub')} · {t(old.removal ? 'To be removed' : STATE_LABEL[old.state])}</p>}
+      {old?.removal ? (
+        <button disabled={busy} className={secondaryBtn} onClick={() => done(run('Keep booking', b => keepBooking(b, old.id)))}>{t('Keep this booking after all')}</button>
+      ) : old?.locked ? (
+        <>
+          <p className="text-sm text-gray-700">{t('Locked. Unlocking lets you plan a change; the Tracker still has the original until you update it there.')}</p>
+          <button disabled={busy} className={secondaryBtn} onClick={() => run('Unlock booking', b => setLocked(b, old.id, false))}>{t('Unlock')}</button>
+        </>
+      ) : (
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (!blocked) done(run(old ? 'Move booking' : 'Allocate', b => allocate(b, a, reason), reason)); }}>
+          {task && <>
+            <Field label={t('Assign to')}>
+              <select value={who} onChange={e => setWho(e.target.value)} className={input}>
+                {board.people.map(p => <option key={p.id} value={p.id}>{p.name}{p.eligibleStages.includes(task.stage) ? '' : ` (${t('not for this stage')})`}</option>)}
+              </select>
+            </Field>
+            <Field label={t('Day')}><input type="date" required value={when} onChange={e => setWhen(e.target.value)} className={input} /></Field>
+            <Field label={t('Hours (15 minute steps) · {left} left to place', { left: hours(Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId))) })}>
+              <input type="number" required min={0.25} step={0.25} value={hrs} onChange={e => setHrs(e.target.value)} className={input} />
+            </Field>
+            <Field label={t('Role')}>
+              <select value={role} onChange={e => setRole(e.target.value as Booking['role'])} className={input}>
+                <option value="primary">{t('Primary PIC')}</option><option value="support">{t('Support')}</option>
+              </select>
+            </Field>
+            <Lines items={check.errors} tone="text-ember" />
+            <Lines items={check.soft} tone="text-ember" />
+            <Lines items={check.notes} tone="text-gray-600" />
+            {check.soft.length > 0 && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
+            <button type="submit" disabled={busy || blocked} className={`${primaryBtn} disabled:opacity-50`}>{t(busy ? 'Saving…' : 'Save draft')}</button>
+          </>}
+        </form>
+      )}
+      {old && !old.removal && (
+        <div className="flex gap-2 border-t pt-3">
+          {!old.locked && <button disabled={busy} className={secondaryBtn} onClick={() => done(run('Lock booking', b => setLocked(b, old.id, true)))}>{t('Lock')}</button>}
+          {!old.locked && <button disabled={busy} className={`${secondaryBtn} !text-ember`} onClick={() => done(run('Return to backlog', b => unallocate(b, old.id)))}>{t('Return hours to backlog')}</button>}
+        </div>
+      )}
+    </Dialog>
+  );
+};
+
+export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titles: OpsContent[] }> = ({ board, run, busy, error, onClose, task, titles }) => {
+  const t = useT();
+  const [f, setF] = useState({
+    title: task?.title ?? '', kind: (task?.kind ?? 'trailer') as Kind, label: task?.label ?? '', stage: (task?.stage ?? 'creative') as Stage,
+    hours: task ? String(task.estimatedMinutes / 60) : '4', due: task?.due ?? '', dueReason: task?.dueReason ?? '',
+    scope: task?.scope ?? 'production', mix: true, mixHours: '2', assetsReady: task?.assetsReady ?? false,
+  });
+  const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
+  const overridden = !!task?.sheetDue && f.due !== task.sheetDue;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (overridden && !f.dueReason.trim()) return;
+    const minutes = Math.round(Number(f.hours) * 60);
+    const ok = task
+      ? await run('Edit task', b => [putTask({
+        ...b.tasks.find(x => x.id === task.id)!, estimatedMinutes: minutes, due: f.due,
+        dueReason: overridden ? f.dueReason.trim() : '', assetsReady: f.assetsReady, scope: f.scope,
+      })], f.dueReason)
+      : await run('New task', b => {
+        const n: NewTask = {
+          title: f.title, kind: f.kind, label: f.label, stage: f.stage, estimatedMinutes: minutes,
+          due: f.due, scope: f.stage === 'internal' ? 'internal' : f.scope,
+        };
+        return addTasks(b, [n], f.stage === 'creative' && f.mix ? Math.round(Number(f.mixHours) * 60) : 0);
+      });
+    if (ok) onClose();
+  };
+  const remove = async () => {
+    if (!task || !window.confirm(t('Delete this task?'))) return;
+    if (await run('Delete task', () => [{ col: 'plannerTasks', id: task.id, data: null }])) onClose();
+  };
+  const mixExists = board.tasks.some(x => x.stage === 'mix' && x.deliverableId === deliverableIdOf(slug(f.title), f.kind, f.label));
+  return (
+    <Dialog title={task ? `${task.title} ${task.label}` : t('New task')} onClose={onClose} error={error}>
+      <form onSubmit={save} className="space-y-3">
+        {!task && <>
+          <Field label={t('Title or work name')}>
+            <input required maxLength={200} list="planner-titles" value={f.title} onChange={e => set({ title: e.target.value })} className={input} />
+            <datalist id="planner-titles">{titles.map(c => <option key={c.id} value={c.title} />)}</datalist>
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('Deliverable')}><select value={f.kind} onChange={e => set({ kind: e.target.value as Kind })} className={input}>{KINDS.map(k => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}</select></Field>
+            <Field label={t('Episode or trailer number')}><input maxLength={60} placeholder="T4B, E68" value={f.label} onChange={e => set({ label: e.target.value })} className={input} /></Field>
+          </div>
+          <Field label={t('Stage')}><select value={f.stage} onChange={e => set({ stage: e.target.value as Stage })} className={input}>{STAGES.map(s => <option key={s} value={s}>{t(STAGE_LABEL[s])}</option>)}</select></Field>
+        </>}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={t('Estimate (hours)')}><input type="number" required min={0.25} step={0.25} value={f.hours} onChange={e => set({ hours: e.target.value })} className={input} /></Field>
+          <Field label={t('Due date')}><input type="date" value={f.due} onChange={e => set({ due: e.target.value })} className={input} /></Field>
+        </div>
+        {overridden && <Field label={t('Why differ from the sheet date {date}?', { date: task!.sheetDue })}><input required value={f.dueReason} onChange={e => set({ dueReason: e.target.value })} maxLength={500} className={input} /></Field>}
+        {f.stage !== 'internal' && (
+          <Field label={t('Booked where')}>
+            <select value={f.scope} onChange={e => set({ scope: e.target.value as 'production' | 'internal' })} className={input}>
+              <option value="production">{t('Production Tracker')}</option><option value="internal">{t('Internal Audio only')}</option>
+            </select>
+          </Field>
+        )}
+        {task?.stage === 'creative' && <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.assetsReady} onChange={e => set({ assetsReady: e.target.checked })} />{t('Assets are ready')}</label>}
+        {!task && f.stage === 'creative' && !mixExists && <>
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t('Also create the Mix/Master task')}</label>
+          {f.mix && <Field label={t('Mix/Master estimate (hours)')}><input type="number" min={0.25} step={0.25} value={f.mixHours} onChange={e => set({ mixHours: e.target.value })} className={input} /></Field>}
+        </>}
+        <div className="flex gap-2">
+          <button type="submit" disabled={busy} className={primaryBtn}>{t(busy ? 'Saving…' : 'Save')}</button>
+          {task && allocated(board, task.id) === 0 && !board.bookings.some(b => b.taskId === task.id) && <button type="button" onClick={remove} className={`${secondaryBtn} !text-ember`}>{t('Delete')}</button>}
+        </div>
+      </form>
+    </Dialog>
+  );
+};
+
+export const PersonDialog: React.FC<Common & { memberId: string; monday: string }> = ({ board, run, busy, error, onClose, memberId, monday }) => {
+  const t = useT();
+  const p = board.people.find(x => x.id === memberId);
+  const [capacity, setCapacity] = useState(String((p?.capacityMinutes ?? 480) / 60));
+  const [stages, setStages] = useState<Stage[]>(p?.eligibleStages ?? []);
+  const blank = (date: string): Day => board.days.find(d => d.id === dayId(memberId, date))
+    ?? { id: dayId(memberId, date), memberId, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false };
+  const [days, setDays] = useState(() => Array.from({ length: 7 }, (_, i) => blank(addDays(monday, i))));
+  if (!p) return null;
+  const set = (i: number, patch: Partial<Day>) => setDays(d => d.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const minutes = (v: string) => Math.max(0, Math.min(1440, Math.round(Number(v) * 4) * 15));
+  const saveSettings = () => run('Person settings', () => [{ col: 'plannerPeople', id: memberId, data: { id: memberId, capacityMinutes: minutes(capacity), eligibleStages: stages } }]);
+  const saveDays = async () => {
+    // Weekends are only recorded when something was entered for them.
+    const keep = days.filter(d => !isWeekend(d.date) || d.capacityMinutes !== null || d.ptoMinutes || d.meetingMinutes || d.wfh);
+    if (await run('Confirm availability', () => keep.map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })))) onClose();
+  };
+  return (
+    <Dialog title={p.name} onClose={onClose} error={error} wide>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={t('Usual hours per working day')}><input type="number" min={0} max={24} step={0.25} value={capacity} onChange={e => setCapacity(e.target.value)} className={input} /></Field>
+        <fieldset className="text-sm font-semibold flex flex-wrap gap-3">
+          <legend className="text-xs font-bold text-gray-600">{t('Can take')}</legend>
+          {STAGES.map(s => <label key={s} className="flex items-center gap-1.5"><input type="checkbox" checked={stages.includes(s)} onChange={e => setStages(x => (e.target.checked ? [...x, s] : x.filter(y => y !== s)))} />{t(STAGE_LABEL[s])}</label>)}
+        </fieldset>
+        <button disabled={busy} onClick={saveSettings} className={secondaryBtn}>{t('Save settings')}</button>
+      </div>
+      <div className="overflow-x-auto border-t pt-3">
+        <table className="w-full text-xs">
+          <thead><tr className="text-left">{['Day', 'Working hours', 'PTO hours', 'Meeting hours', 'WFH'].map(h => <th key={h} className="p-1">{t(h)}</th>)}</tr></thead>
+          <tbody>
+            {days.map((d, i) => (
+              <tr key={d.date}>
+                <td className="p-1 font-semibold whitespace-nowrap">{d.date}</td>
+                <td className="p-1"><input aria-label={t('Working hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} placeholder={String(isWeekend(d.date) ? 0 : Number(capacity))} value={d.capacityMinutes === null ? '' : d.capacityMinutes / 60} onChange={e => set(i, { capacityMinutes: e.target.value === '' ? null : minutes(e.target.value) })} className={input} /></td>
+                <td className="p-1"><input aria-label={t('PTO hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} value={d.ptoMinutes / 60} onChange={e => set(i, { ptoMinutes: minutes(e.target.value) })} className={input} /></td>
+                <td className="p-1"><input aria-label={t('Meeting hours') + ' ' + d.date} type="number" min={0} max={24} step={0.25} value={d.meetingMinutes / 60} onChange={e => set(i, { meetingMinutes: minutes(e.target.value) })} className={input} /></td>
+                <td className="p-1"><input aria-label={'WFH ' + d.date} type="checkbox" checked={d.wfh} onChange={e => set(i, { wfh: e.target.checked })} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-gray-500">{t('Holidays: set working hours to 0. Do not record why someone is away. WFH does not reduce hours.')}</p>
+      <button disabled={busy} onClick={saveDays} className={primaryBtn}>{t('Confirm this week')}</button>
+    </Dialog>
+  );
+};
+
+const usePaste = (fields: readonly { key: string; label: string; col?: string }[]) => {
+  const [text, setText] = useState('');
+  const [rows, setRows] = useState<string[][]>([]);
+  const [header, setHeader] = useState(0);
+  const [mapping, setMapping] = useState<Mapping>({});
+  const [order, setOrder] = useState<'mdy' | 'dmy'>('mdy');
+  const load = (value: string) => {
+    setText(value);
+    const parsed = parseTable(value);
+    const guess = guessMapping(parsed, fields);
+    setRows(parsed); setHeader(Math.max(0, guess.header)); setMapping(guess.mapping);
+  };
+  return { text, load, rows, header, setHeader, mapping, setMapping, order, setOrder };
+};
+
+const PasteControls: React.FC<{ paste: ReturnType<typeof usePaste>; fields: readonly { key: string; label: string }[]; placeholder: string }> = ({ paste, fields, placeholder }) => {
+  const t = useT();
+  const width = Math.max(0, ...paste.rows.slice(0, 20).map(r => r.length));
+  return <>
+    <Field label={t('Paste rows from Google Sheets, or CSV')}>
+      <textarea rows={5} value={paste.text} onChange={e => paste.load(e.target.value)} placeholder={placeholder} className={`${input} font-mono !text-xs`} />
+    </Field>
+    <Field label={t('Or choose a CSV / TSV file')}>
+      <input type="file" accept=".csv,.tsv,.txt" onChange={async e => { const file = e.target.files?.[0]; if (file) paste.load(await file.text()); }} className="text-xs" />
+    </Field>
+    {paste.rows.length > 0 && (
+      <div className="flex flex-wrap gap-2">
+        <Field label={t('Header row')}><input type="number" min={1} max={paste.rows.length} value={paste.header + 1} onChange={e => paste.setHeader(Math.max(0, Number(e.target.value) - 1))} className={`${input} !w-20`} /></Field>
+        <Field label={t('Dates read as')}><select value={paste.order} onChange={e => paste.setOrder(e.target.value as 'mdy' | 'dmy')} className={input}><option value="mdy">{t('month/day')}</option><option value="dmy">{t('day/month')}</option></select></Field>
+        {fields.map(f => (
+          <Field key={f.key} label={t(f.label)}>
+            <select value={paste.mapping[f.key] ?? ''} onChange={e => paste.setMapping(m => ({ ...m, [f.key]: e.target.value === '' ? undefined : Number(e.target.value) }))} className={`${input} !w-36`}>
+              <option value="">—</option>
+              {Array.from({ length: width }, (_, i) => <option key={i} value={i}>{paste.rows[paste.header]?.[i] || `${t('Column')} ${i + 1}`}</option>)}
+            </select>
+          </Field>
+        ))}
+      </div>
+    )}
+  </>;
+};
+
+export const DeadlineImport: React.FC<Common> = ({ board, run, busy, error, onClose }) => {
+  const t = useT();
+  const paste = usePaste(DEADLINE_FIELDS);
+  const [stage, setStage] = useState<Stage>('creative');
+  const [estimate, setEstimate] = useState('6');
+  const [mixHours, setMixHours] = useState('2');
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [yearOk, setYearOk] = useState(false);
+  const rows = paste.rows.length ? readDeadlines(paste.rows, paste.header, paste.mapping, board, todayInVietnam(), paste.order, stage) : [];
+  const chosen = rows.filter(r => picked.has(r.line) && (r.status === 'new' || r.status === 'changed'));
+  const needsYear = chosen.some(r => r.assumedYear);
+  const save = async () => {
+    const fresh = chosen.filter(r => r.status === 'new'), changed = chosen.filter(r => r.status === 'changed');
+    if (await run('Import deadlines', b => [
+      ...(fresh.length ? addTasks(b, fresh.map(r => ({
+        title: r.title, kind: 'trailer' as const, label: r.label, stage, estimatedMinutes: Math.round(Number(estimate) * 60), due: r.due, sheetDue: r.due,
+      })), stage === 'creative' ? Math.round(Number(mixHours) * 60) : 0) : []),
+      ...applyDeadlineChanges(b, changed, stage),
+    ])) onClose();
+  };
+  return (
+    <Dialog title={t('Import deadlines')} onClose={onClose} error={error} wide>
+      <p className="text-xs text-gray-600">{t('Copy the rows you need from the Trailer Deadlines tab, including its header row. Nothing is saved until you choose rows.')}</p>
+      <PasteControls paste={paste} fields={DEADLINE_FIELDS} placeholder={'Title\tTrailer\t…\tInternal CR1'} />
+      {rows.length > 0 && <>
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          <Field label={t('Create which task')}><select value={stage} onChange={e => { setStage(e.target.value as Stage); setPicked(new Set()); }} className={input}><option value="creative">{t('Creative')}</option><option value="mix">{t('Mix / Master')}</option><option value="revise">{t('Revise')}</option></select></Field>
+          <Field label={t('Estimate (hours)')}><input type="number" min={0.25} step={0.25} value={estimate} onChange={e => setEstimate(e.target.value)} className={`${input} !w-28`} /></Field>
+          {stage === 'creative' && <Field label={t('Mix/Master estimate (hours, 0 = none)')}><input type="number" min={0} step={0.25} value={mixHours} onChange={e => setMixHours(e.target.value)} className={`${input} !w-28`} /></Field>}
+        </div>
+        <div className="overflow-auto max-h-64 border rounded-xl">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-page"><tr className="text-left">{['', 'Row', 'Title', 'Trailer', 'Due date', 'Result'].map(h => <th key={h} className="p-1.5">{h && t(h)}</th>)}</tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.line} className="border-t">
+                  <td className="p-1.5"><input type="checkbox" aria-label={`${r.title} ${r.label}`} disabled={r.status === 'error' || r.status === 'duplicate'} checked={picked.has(r.line)} onChange={e => setPicked(s => { const n = new Set(s); if (e.target.checked) n.add(r.line); else n.delete(r.line); return n; })} /></td>
+                  <td className="p-1.5">{r.line}</td><td className="p-1.5">{r.title}</td><td className="p-1.5">{r.label}</td>
+                  <td className="p-1.5 whitespace-nowrap">{r.due || t('Unknown')}{r.assumedYear && ` (${t('year assumed')})`}</td>
+                  <td className="p-1.5">{r.status === 'error' ? <span className="text-ember font-semibold">{r.errors.join(', ')}</span> : r.status === 'changed' ? t('Date changes from {date}', { date: r.previousDue || '—' }) : t(r.status === 'new' ? 'New' : 'Already on the board')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <button className="text-xs font-semibold underline" onClick={() => setPicked(new Set(rows.filter(r => r.status === 'new' || r.status === 'changed').map(r => r.line)))}>{t('Select all new and changed')}</button>
+        {needsYear && <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={yearOk} onChange={e => setYearOk(e.target.checked)} />{t('I checked the years that were assumed')}</label>}
+        <div><button disabled={busy || !chosen.length || (needsYear && !yearOk)} onClick={save} className={`${primaryBtn} disabled:opacity-50`}>{t('Import {count} rows', { count: chosen.length })}</button></div>
+      </>}
+    </Dialog>
+  );
+};
+
+export const SnapshotImport: React.FC<Common> = ({ board, run, busy, error, onClose }) => {
+  const t = useT();
+  const paste = usePaste(TRACKER_FIELDS);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [updated, setUpdated] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  const [level, setLevel] = useState<Snapshot['level']>('manual');
+  const rows = paste.rows.length ? readSnapshot(paste.rows, paste.header, paste.mapping, board.people, todayInVietnam(), paste.order, chosen) : [];
+  const good = rows.filter(r => !r.errors.length);
+  const preview = reconcile(board, good);
+  const unmatched = [...new Set(rows.filter(r => r.memberText && (!r.memberId || r.memberText in chosen)).map(r => r.memberText))];
+  const save = async () => {
+    if (await run('Import Tracker snapshot', b => applySnapshot(b, {
+      id: '', source: level === 'export' ? 'Tracker export' : 'Typed from the Tracker calendar',
+      importedAt: new Date().toISOString(), dataUpdatedAt: new Date(updated).toISOString(), level, rows: good,
+    } as Snapshot))) onClose();
+  };
+  return (
+    <Dialog title={t('Import Tracker snapshot')} onClose={onClose} error={error} wide>
+      <p className="text-xs text-gray-600">{t('One row per booking, PTO, WFH or meeting. Rows missing from a snapshot are never treated as cancelled. Do not paste leave reasons.')}</p>
+      <details className="text-xs"><summary className="font-semibold cursor-pointer">{t('Column template')}</summary><pre className="mt-1 p-2 rounded-lg bg-gray-100 overflow-x-auto">{TRACKER_TEMPLATE}</pre></details>
+      <div className="flex flex-wrap gap-2">
+        <Field label={t('Tracker data as of')}><input type="datetime-local" value={updated} onChange={e => setUpdated(e.target.value)} className={input} /></Field>
+        <Field label={t('How it was read')}><select value={level} onChange={e => setLevel(e.target.value as Snapshot['level'])} className={input}><option value="manual">{t('Typed from the calendar')}</option><option value="export">{t('Exported file')}</option></select></Field>
+      </div>
+      <PasteControls paste={paste} fields={TRACKER_FIELDS} placeholder={TRACKER_TEMPLATE} />
+      {unmatched.map(name => (
+        <Field key={name} label={t('Who is “{name}”?', { name })}>
+          <select value={chosen[name] ?? ''} onChange={e => setChosen(c => ({ ...c, [name]: e.target.value }))} className={input}>
+            <option value="">{t('Skip these rows')}</option>{board.people.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
+          </select>
+        </Field>
+      ))}
+      {rows.length > 0 && <>
+        <p className="text-sm font-semibold">{t('{matched} will be verified · {added} new from the Tracker · {conflicts} conflicts · {bad} rows with errors', {
+          matched: preview.matched.length, added: preview.added.length, conflicts: preview.conflicts.length, bad: rows.length - good.length,
+        })}</p>
+        <ul className="text-xs text-ember max-h-32 overflow-auto">{rows.filter(r => r.errors.length).map(r => <li key={r.line}>{t('Row')} {r.line}: {r.errors.join(', ')}</li>)}</ul>
+        <button disabled={busy || !good.length || !updated} onClick={save} className={`${primaryBtn} disabled:opacity-50`}>{t('Import {count} rows', { count: good.length })}</button>
+      </>}
+    </Dialog>
+  );
+};
+
+export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, run, busy, error, onClose, latest }) => {
+  const t = useT();
+  const [copied, setCopied] = useState('');
+  const [links, setLinks] = useState<Record<number, string>>({});
+  const pending = pendingChanges(board), queue = trackerQueue(board);
+  const conflicts = latest ? reconcile(board, latest.rows).conflicts : [];
+  const name = (id: string) => board.people.find(p => p.id === id)?.name ?? id;
+  const line = (b: Booking) => `${name(b.memberId)} · ${b.date} · ${t(STAGE_LABEL[b.stage])} · ${hours(b.minutes)}`;
+  const byTask = [...new Set(pending.map(b => b.taskId))].map(id => pending.filter(b => b.taskId === id));
+  const copy = async () => {
+    const text = formatChanges(queue, board.people);
+    try { await navigator.clipboard.writeText(text); setCopied('Copied.'); } catch { setCopied(text); }
+  };
+  return (
+    <Dialog title={t('Review changes')} onClose={onClose} error={error} wide>
+      <section className="space-y-2">
+        <h3 className="font-bold text-sm">{t('Drafts to approve')} ({pending.length})</h3>
+        {byTask.map(list => (
+          <div key={list[0].taskId} className="rounded-xl border p-2 text-xs">
+            <p className="font-bold text-sm">{list[0].title} {list[0].label}</p>
+            <div className="grid sm:grid-cols-2 gap-2 mt-1">
+              <div><p className="font-semibold text-gray-500">{t('Before')}</p>{list.filter(b => b.removal).map(b => <p key={b.id} className="line-through">{line(b)}</p>)}{!list.some(b => b.removal) && <p>—</p>}</div>
+              <div><p className="font-semibold text-gray-500">{t('After')}</p>{list.filter(b => !b.removal).map(b => <p key={b.id}>{line(b)}</p>)}{!list.some(b => !b.removal) && <p>{t('Removed')}</p>}</div>
+            </div>
+          </div>
+        ))}
+        {pending.length === 0 ? <p className="text-sm text-gray-500">{t('No drafts.')}</p>
+          : <button disabled={busy} className={primaryBtn} onClick={() => run('Approve changes', b => approve(b, pending.map(x => x.id)))}>{t('Approve all')}</button>}
+      </section>
+
+      <section className="space-y-2 border-t pt-3">
+        <h3 className="font-bold text-sm">{t('Needs booking on the Tracker')} ({queue.length})</h3>
+        <p className="text-xs text-gray-600">{t('Enter these on the Tracker yourself; the Hub cannot write to it. “Mark entered” is not verification: the next snapshot verifies them.')}</p>
+        <ul className="space-y-1 text-xs">
+          {queue.map(b => (
+            <li key={b.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
+              <span className="mr-auto"><b>{t(b.removal ? 'Remove' : 'Book')}</b> · {b.title} {b.label} · {line(b)}</span>
+              <button disabled={busy} className="font-semibold underline" onClick={() => run('Mark entered', x => markEntered(x, [b.id]))}>{t('Mark entered')}</button>
+            </li>
+          ))}
+        </ul>
+        {queue.length > 0 && <button className={secondaryBtn} onClick={copy}>{t('Copy change list')}</button>}{' '}
+        <a href={TRACKER_URL} target="_blank" rel="noreferrer" className={`${secondaryBtn} inline-block`}>{t('Open the Tracker')}</a>
+        {copied === 'Copied.' ? <p role="status" className="text-xs font-semibold">{t(copied)}</p> : copied && <textarea readOnly rows={4} value={copied} className={`${input} font-mono !text-xs`} />}
+      </section>
+
+      <section className="space-y-2 border-t pt-3">
+        <h3 className="font-bold text-sm">{t('Conflicts')} ({conflicts.length})</h3>
+        {conflicts.map(({ row, candidates }) => {
+          const link = links[row.line] ?? candidates[0].id;
+          return (
+            <div key={row.line} className="rounded-xl border p-2 text-xs space-y-1">
+              <p><b>{t('Tracker')}:</b> {row.title} {row.label} · {name(row.memberId)} · {row.date} · {t(STAGE_LABEL[row.stage])} · {hours(row.minutes)}</p>
+              <label className="block"><b>{t('Audio Hub')}:</b>{' '}
+                <select aria-label={t('Matching Hub booking')} value={link} onChange={e => setLinks(l => ({ ...l, [row.line]: e.target.value }))} className={`${input} !w-auto !text-xs`}>
+                  {board.bookings.filter(b => !b.removal && (candidates.some(c => c.id === b.id) || (b.memberId === row.memberId && b.state !== 'verified')))
+                    .map(b => <option key={b.id} value={b.id}>{b.title} {b.label} · {line(b)}</option>)}
+                </select>
+              </label>
+              <div className="flex gap-3 font-semibold underline">
+                <button disabled={busy} onClick={() => run('Keep Tracker booking', b => keepTracker(b, row, link))}>{t('Keep the Tracker booking')}</button>
+                <button disabled={busy} onClick={() => run('Add Tracker booking', b => addAsSeparate(b, row))}>{t('They are separate work')}</button>
+              </div>
+            </div>
+          );
+        })}
+        {conflicts.length === 0 ? <p className="text-sm text-gray-500">{t('No conflicts with the latest snapshot.')}</p>
+          : <p className="text-xs text-gray-600">{t('To keep your own plan instead, leave the draft as it is or edit it on the calendar.')}</p>}
+      </section>
+    </Dialog>
+  );
+};

@@ -478,9 +478,9 @@ export const itemKey = (c: OpsContent, items: OpsContent[]) => {
 export const findItem = (items: OpsContent[], type: ContentType, key: string) =>
   items.find(x => x.id === key) ?? items.find(x => x.type === type && itemKey(x, items) === key);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation.
+// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/planner.
 export type Route =
-  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' }
+  | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'planner' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
   | { page: 'edit'; id: string }
@@ -488,6 +488,7 @@ export type Route =
 export const parseRoute = (hash: string): Route => {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'naming') return { page: 'naming' };
+  if (parts[0] === 'planner') return { page: 'planner' };
   if (parts[0] === 'access') return { page: 'access' };
   // "producer-feedback" is kept as an alias so an old bookmark still lands somewhere useful.
   if (parts[0] === 'evaluation' || parts[0] === 'producer-feedback') return { page: 'evaluation' };

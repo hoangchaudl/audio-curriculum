@@ -1,7 +1,7 @@
 import { useT, useLanguage, LanguageSwitch } from './language';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { Award, BookOpen, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
+import { Award, BookOpen, CalendarClock, CalendarDays, ClipboardCheck, FolderOpen, Home, Users, Video, FileText } from 'lucide-react';
 import { auth } from '../firebase';
 import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -18,6 +18,8 @@ const EditorPage = lazy(() => import('./Editor').then(m => ({ default: m.EditorP
 const AccessPage = lazy(() => import('./AccessAdmin').then(m => ({ default: m.AccessPage })));
 const EvaluationPage = lazy(() => import('./EvaluationAdmin').then(m => ({ default: m.EvaluationPage })));
 const ProducerFeedbackPage = lazy(() => import('./ProducerFeedback').then(m => ({ default: m.ProducerFeedbackPage })));
+
+const PlannerPage = lazy(() => import('./planner/Planner').then(m => ({ default: m.PlannerPage })));
 
 const useRoute = () => {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
@@ -263,6 +265,9 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
   const links = [
     // Producers get no Home or Naming Builder either: those entries have no type.
     ...NAV.filter(l => (l.type ? canSeeSection(access, l.type, effectiveTitle) : !isProducerView(access, effectiveTitle))),
+    ...(!isProducerView(access, effectiveTitle)
+      ? [{ href: '#/planner', label: t('Resource Planner'), icon: <CalendarClock className="w-5 h-5" />, match: (r: Route) => r.page === 'planner' }]
+      : []),
     ...(canEvaluate(access, session.email) || canGiveProducerFeedback(effectiveTitle)
       ? [{ href: '#/evaluation', label: t('Evaluation'), icon: <Award className="w-5 h-5" />, match: (r: Route) => r.page === 'evaluation' }]
       : []),
@@ -347,7 +352,7 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
           </div>
         )}
         <main className="flex-1 overflow-y-auto p-4 md:p-7">
-          <div className={`${pinned ? 'max-w-5xl' : 'max-w-7xl'} mx-auto`}>{children}</div>
+          <div className={`${route.page === 'planner' ? 'max-w-none' : pinned ? 'max-w-5xl' : 'max-w-7xl'} mx-auto`}>{children}</div>
         </main>
       </div>
     </div>
@@ -407,6 +412,7 @@ export const OperationsApp: React.FC = () => {
     if (isProducerView(access, effectiveTitle) && !((route.page === 'list' || route.page === 'detail') && route.type === 'sop')) {
       return <ListPage key="sop" type="sop" uid={uid!} access={access} content={content} />;
     }
+    if (route.page === 'planner') return <PlannerPage key={`${uid}-${access}`} uid={uid!} email={session.email} access={access} titles={content.items} />;
     if ((route.page === 'list' || route.page === 'detail') && !canSeeSection(access, route.type)) return <HomePage access={access} content={content} name={session.name} />;
     if (route.page === 'list') return <ListPage key={route.type} type={route.type} uid={uid!} access={access} content={content} />;
     if (route.page === 'detail') return <DetailPage key={route.id} type={route.type} id={route.id} uid={uid!} access={access} content={content} />;

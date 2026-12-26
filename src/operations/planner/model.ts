@@ -1,0 +1,328 @@
+// Resource Planner: types, capacity and booking rules. Pure (no Firebase).
+// Every change is a function (state -> writes); data.ts applies the writes
+// under a board version check, so two tabs can't both use the same hours.
+import type { OpsMember } from '../model';
+
+export type Stage = 'creative' | 'mix' | 'revise' | 'internal';
+export const STAGES: Stage[] = ['creative', 'mix', 'revise', 'internal'];
+export const STAGE_LABEL: Record<Stage, string> = { creative: 'Creative', mix: 'Mix / Master', revise: 'Revise', internal: 'Internal' };
+
+export type Kind = 'episode' | 'trailer' | 'pilot' | 'sfx' | 'other';
+export const KINDS: Kind[] = ['episode', 'trailer', 'pilot', 'sfx', 'other'];
+export const KIND_LABEL: Record<Kind, string> = { episode: 'Episode', trailer: 'Trailer', pilot: 'Pilot', sfx: 'SFX', other: 'Other' };
+
+// draft -> approved (needs booking on the Tracker) -> entered (typed in by hand) -> verified (seen in a snapshot).
+// Internal work goes draft -> confirmed, entirely in the Hub.
+export type BookingState = 'draft' | 'approved' | 'entered' | 'verified' | 'confirmed';
+export const STATE_LABEL: Record<BookingState, string> = {
+  draft: 'Draft', approved: 'Needs Tracker booking', entered: 'Entered, not verified', verified: 'Verified', confirmed: 'Confirmed',
+};
+
+export interface Task {
+  id: string;
+  title: string;
+  titleId: string;
+  kind: Kind;
+  label: string; // "T4B", "E68": kept exactly as written, never merged
+  deliverableId: string; // shared by the Creative and Mix/Master tasks of one deliverable
+  stage: Stage;
+  scope: 'production' | 'internal';
+  estimatedMinutes: number;
+  actualMinutes: number | null;
+  due: string; // YYYY-MM-DD, '' = unknown
+  sheetDue: string; // what the deadline sheet says
+  trackerDue: string; // a Tracker override seen in a snapshot wins over `due`
+  dueReason: string;
+  assetsReady: boolean;
+  version: number; // Creative delivery version
+  handoffVersion: number; // version whose handoff was confirmed; 0 = none
+  genreTags: string[];
+}
+
+export interface Booking {
+  id: string;
+  taskId: string;
+  title: string;
+  label: string;
+  stage: Stage;
+  scope: 'production' | 'internal';
+  memberId: string; // operationsMembers id (email)
+  date: string;
+  minutes: number;
+  role: 'primary' | 'support';
+  source: 'hub' | 'tracker';
+  state: BookingState;
+  // Set when an already approved booking is being taken off; it stays until the removal is done.
+  removal: '' | 'draft' | 'approved';
+  locked: boolean;
+  visible: boolean; // the assigned member may read it
+  externalId: string;
+}
+
+// plannerDays/{memberId}_{date}. No leave reasons, ever.
+export interface Day {
+  id: string;
+  memberId: string;
+  date: string;
+  capacityMinutes: number | null; // null = the person's usual day
+  ptoMinutes: number;
+  meetingMinutes: number;
+  wfh: boolean; // never reduces capacity
+}
+
+// plannerPeople/{memberId}: overrides of the defaults taken from the Hub title.
+export interface PersonSettings { id: string; capacityMinutes?: number; eligibleStages?: Stage[] }
+
+export interface Person {
+  id: string;
+  name: string;
+  title: string;
+  capacityMinutes: number;
+  primaryStage: Stage;
+  eligibleStages: Stage[];
+  genrePolicy: 'use' | 'skip';
+}
+
+export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[] }
+
+export const planningPeople = (members: OpsMember[], settings: PersonSettings[], bookings: Booking[] = []): Person[] =>
+  members
+    .filter(m => m.active && ((m.title !== 'story_producer' && m.title !== 'leadership') || bookings.some(b => b.memberId === m.id)))
+    .map(m => {
+      const s = settings.find(x => x.id === m.id);
+      const engineer = m.title === 'audio_engineer';
+      return {
+        id: m.id, name: m.name || m.email, title: m.title ?? '',
+        capacityMinutes: s?.capacityMinutes ?? 480,
+        primaryStage: (engineer ? 'mix' : 'creative') as Stage,
+        eligibleStages: s?.eligibleStages ?? (engineer ? [...STAGES] : STAGES.filter(x => x !== 'mix')),
+        genrePolicy: (engineer ? 'skip' : 'use') as Person['genrePolicy'],
+      };
+    })
+    .sort((a, b) => Number(a.primaryStage === 'mix') - Number(b.primaryStage === 'mix') || a.name.localeCompare(b.name, 'vi'));
+
+// ----- text and dates -----
+export const deaccent = (s: string) => s.replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const slug = (s: string) => deaccent(s).replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+export const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+export const mondayOf = (iso: string) => addDays(iso, -((weekday(iso) + 6) % 7));
+export const todayInVietnam = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
+export const isWeekend = (iso: string) => weekday(iso) === 0 || weekday(iso) === 6;
+export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && addDays(s, 0) === s;
+export const hours = (minutes: number) => `${Math.round(minutes / 6) / 10 === minutes / 60 ? minutes / 60 : (minutes / 60).toFixed(2)}h`;
+
+// ----- capacity -----
+export const dayId = (memberId: string, date: string) => `${memberId}_${date}`;
+const active = (b: Booking) => !b.removal;
+
+export interface DayLoad {
+  capacity: number; // after PTO and meetings
+  booked: number;
+  free: number; // never negative
+  over: number;
+  // Unknown: nobody has recorded availability, so the free time is only assumed.
+  status: 'pto' | 'off' | 'unknown' | 'free' | 'booked';
+  wfh: boolean;
+  pto: number;
+}
+
+export const dayLoad = (board: Board, person: Person, date: string, ignore?: string): DayLoad => {
+  const day = board.days.find(d => d.memberId === person.id && d.date === date);
+  const base = day?.capacityMinutes ?? (isWeekend(date) ? 0 : person.capacityMinutes);
+  const pto = day?.ptoMinutes ?? 0;
+  const capacity = Math.max(0, base - pto - (day?.meetingMinutes ?? 0));
+  const booked = board.bookings.filter(b => b.memberId === person.id && b.date === date && active(b) && b.id !== ignore)
+    .reduce((s, b) => s + b.minutes, 0);
+  const status = pto > 0 && pto >= base ? 'pto' : booked > 0 ? 'booked' : base === 0 ? 'off' : day ? 'free' : 'unknown';
+  return { capacity, booked, free: Math.max(0, capacity - booked), over: Math.max(0, booked - capacity), status, wfh: !!day?.wfh, pto };
+};
+
+export const allocated = (board: Board, taskId: string, ignore?: string) =>
+  board.bookings.filter(b => b.taskId === taskId && active(b) && b.id !== ignore).reduce((s, b) => s + b.minutes, 0);
+export const remaining = (board: Board, task: Task) => Math.max(0, task.estimatedMinutes - allocated(board, task.id));
+export const effectiveDue = (task: Task) => task.trackerDue || task.due;
+
+export const creativeOf = (board: Board, task: Task) =>
+  board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'creative');
+export const mixOf = (board: Board, task: Task) =>
+  board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'mix');
+export const handoffReady = (board: Board, mix: Task) => {
+  const c = creativeOf(board, mix);
+  return !c || c.handoffVersion === c.version;
+};
+
+// Warnings that need a person to look, per task. Nothing is ever moved automatically.
+export const taskWarnings = (board: Board, task: Task): string[] => {
+  const out: string[] = [];
+  const mine = board.bookings.filter(b => b.taskId === task.id && active(b));
+  const due = effectiveDue(task);
+  if (!due && task.stage !== 'internal') out.push('No due date');
+  if (due && mine.some(b => b.date > due)) out.push('Booked after the due date');
+  if (task.trackerDue && task.sheetDue && task.trackerDue !== task.sheetDue) out.push('Tracker deadline differs from the sheet');
+  if (mine.reduce((s, b) => s + b.minutes, 0) > task.estimatedMinutes) out.push('Booked more than the estimate');
+  if (task.stage === 'mix' && mine.length) {
+    const c = creativeOf(board, task);
+    if (c) {
+      const first = mine.map(b => b.date).sort()[0];
+      const lastCreative = board.bookings.filter(b => b.taskId === c.id && active(b)).map(b => b.date).sort().pop();
+      if (lastCreative && lastCreative >= first) out.push('Creative finishes on or after the first mix day');
+      if (c.handoffVersion && c.handoffVersion !== c.version) out.push('Creative version changed after handoff');
+    }
+  }
+  if (task.stage === 'creative') {
+    const m = mixOf(board, task);
+    if (m && remaining(board, m) > 0 && board.bookings.some(b => b.taskId === task.id && active(b))) out.push('No mix engineer booked for all mix hours');
+  }
+  return out;
+};
+
+export type BacklogGroup = 'unallocated' | 'partial' | 'review';
+export const backlogGroup = (board: Board, task: Task): BacklogGroup | null => {
+  const done = allocated(board, task.id);
+  if (done === 0) return 'unallocated';
+  if (done < task.estimatedMinutes) return 'partial';
+  return taskWarnings(board, task).length ? 'review' : null;
+};
+
+// Mix hours held on a date range, and mix hours still unbooked whose deadline falls before `to`.
+export const mixDemand = (board: Board, from: string, to: string) => ({
+  booked: board.bookings.filter(b => b.stage === 'mix' && active(b) && b.date >= from && b.date <= to).reduce((s, b) => s + b.minutes, 0),
+  unbooked: board.tasks.filter(t => t.stage === 'mix' && (!effectiveDue(t) || effectiveDue(t) <= to)).reduce((s, t) => s + remaining(board, t), 0),
+});
+
+// ----- allocation -----
+export interface Allocation { bookingId?: string; taskId: string; memberId: string; date: string; minutes: number; role: 'primary' | 'support' }
+
+// errors block; soft issues need a written reason; notes only inform.
+export const checkAllocation = (board: Board, a: Allocation) => {
+  const errors: string[] = [], soft: string[] = [], notes: string[] = [];
+  const task = board.tasks.find(t => t.id === a.taskId);
+  const person = board.people.find(p => p.id === a.memberId);
+  if (!task) errors.push('This task no longer exists.');
+  if (!person) errors.push('This person is not active.');
+  if (!isDate(a.date)) errors.push('Choose a date.');
+  if (!Number.isInteger(a.minutes) || a.minutes <= 0 || a.minutes % 15) errors.push('Hours must be positive, in 15 minute steps.');
+  if (!task || !person || errors.length) return { errors, soft, notes };
+  const old = board.bookings.find(b => b.id === a.bookingId);
+  if (old?.locked) errors.push('This booking is locked. Unlock it first.');
+  if (!person.eligibleStages.includes(task.stage)) errors.push('This person is not set up for this stage.');
+  const load = dayLoad(board, person, a.date, a.bookingId);
+  if (load.status === 'pto') errors.push('This person is on PTO that day.');
+  else if (load.booked + a.minutes > load.capacity) errors.push('Not enough free hours that day.');
+  if (allocated(board, task.id, a.bookingId) + a.minutes > task.estimatedMinutes) errors.push('More than the task estimate.');
+
+  const due = effectiveDue(task);
+  if (!due) { if (task.stage !== 'internal') soft.push('The due date is unknown.'); }
+  else if (a.date > due) soft.push('After the due date.');
+  else if (a.date === due && task.scope === 'production') soft.push('No day left for review before the due date.');
+  if (task.stage === 'creative' && !task.assetsReady) soft.push('Assets are not ready yet.');
+
+  if (load.status === 'unknown') notes.push('Availability for that day is not recorded.');
+  if (task.stage === 'mix' && !handoffReady(board, task)) notes.push('Reserved: waiting for the Creative handoff.');
+  if (task.stage !== 'mix' && person.primaryStage === 'mix') {
+    const d = mixDemand(board, a.date, addDays(mondayOf(a.date), 6));
+    if (d.unbooked) notes.push('Mix hours are still unbooked this week. Keep engineers free for them first.');
+  }
+  return { errors, soft, notes };
+};
+
+// ----- writes -----
+export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots';
+export interface Write { col: Col; id: string; data: object | null }
+export class PlanError extends Error {}
+
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const put = (b: Booking): Write => ({ col: 'plannerBookings', id: b.id, data: { ...b, visible: b.state === 'verified' || b.state === 'confirmed' } });
+const del = (id: string): Write => ({ col: 'plannerBookings', id, data: null });
+export const putTask = (t: Task): Write => ({ col: 'plannerTasks', id: t.id, data: t });
+const booking = (board: Board, id: string) => {
+  const b = board.bookings.find(x => x.id === id);
+  if (!b) throw new PlanError('This booking no longer exists.');
+  return b;
+};
+
+// Create a booking, or change one. A booking others already rely on (approved or later)
+// is not edited in place: it is marked for removal and a new draft takes its place.
+export const allocate = (board: Board, a: Allocation, reason = ''): Write[] => {
+  const { errors, soft } = checkAllocation(board, a);
+  if (errors.length) throw new PlanError(errors[0]);
+  if (soft.length && !reason.trim()) throw new PlanError('Write a reason for the exception.');
+  const task = board.tasks.find(t => t.id === a.taskId)!;
+  const old = a.bookingId ? booking(board, a.bookingId) : undefined;
+  const next: Booking = {
+    id: old && old.state === 'draft' ? old.id : newId(),
+    taskId: task.id, title: task.title, label: task.label, stage: task.stage, scope: task.scope,
+    memberId: a.memberId, date: a.date, minutes: a.minutes, role: a.role,
+    source: 'hub', state: 'draft', removal: '', locked: false, visible: false, externalId: '',
+  };
+  return old && old.state !== 'draft' ? [put({ ...old, removal: 'draft' }), put(next)] : [put(next)];
+};
+
+export const unallocate = (board: Board, id: string): Write[] => {
+  const b = booking(board, id);
+  if (b.locked) throw new PlanError('This booking is locked. Unlock it first.');
+  return [b.state === 'draft' ? del(id) : put({ ...b, removal: 'draft' })];
+};
+
+export const setLocked = (board: Board, id: string, locked: boolean): Write[] => [put({ ...booking(board, id), locked })];
+export const keepBooking = (board: Board, id: string): Write[] => [put({ ...booking(board, id), removal: '' })];
+
+// Everything waiting for Review changes: new drafts and pending removals.
+export const pendingChanges = (board: Board) => board.bookings.filter(b => (b.state === 'draft' && !b.removal) || b.removal === 'draft');
+export const trackerQueue = (board: Board) =>
+  board.bookings.filter(b => b.scope === 'production' && (b.removal === 'approved' || (!b.removal && b.state === 'approved')));
+
+export const approve = (board: Board, ids: string[]): Write[] => ids.map(id => {
+  const b = booking(board, id);
+  if (b.removal === 'draft') return b.scope === 'internal' ? del(id) : put({ ...b, removal: 'approved' });
+  return put({ ...b, state: b.scope === 'internal' ? 'confirmed' : 'approved' });
+});
+
+// Manual "I typed this into the Tracker". Not the same as verified.
+export const markEntered = (board: Board, ids: string[]): Write[] => ids.map(id => {
+  const b = booking(board, id);
+  return b.removal === 'approved' ? del(id) : put({ ...b, state: 'entered' });
+});
+
+export const formatChanges = (bookings: Booking[], people: Person[]) => bookings
+  .map(b => ({ b, name: people.find(p => p.id === b.memberId)?.name ?? b.memberId }))
+  .sort((x, y) => x.name.localeCompare(y.name, 'vi') || x.b.date.localeCompare(y.b.date))
+  .map(({ b, name }) => [b.removal ? 'REMOVE' : 'BOOK', name, b.date, b.title, b.label, STAGE_LABEL[b.stage], hours(b.minutes)].join('\t'))
+  .join('\n');
+
+// ----- tasks -----
+export interface NewTask {
+  title: string; titleId?: string; kind: Kind; label: string; stage: Stage; estimatedMinutes: number;
+  due?: string; sheetDue?: string; dueReason?: string; scope?: Task['scope']; genreTags?: string[];
+}
+export const deliverableIdOf = (titleId: string, kind: Kind, label: string) => [titleId, kind, slug(label) || 'all'].join('.');
+export const taskIdOf = (titleId: string, kind: Kind, label: string, stage: Stage) => `${deliverableIdOf(titleId, kind, label)}.${stage}`;
+
+export const makeTask = (n: NewTask): Task => {
+  const titleId = n.titleId || slug(n.title);
+  return {
+    id: taskIdOf(titleId, n.kind, n.label, n.stage),
+    title: n.title.trim(), titleId, kind: n.kind, label: n.label.trim(), deliverableId: deliverableIdOf(titleId, n.kind, n.label),
+    stage: n.stage, scope: n.scope ?? (n.stage === 'internal' ? 'internal' : 'production'),
+    estimatedMinutes: n.estimatedMinutes, actualMinutes: null,
+    due: n.due ?? '', sheetDue: n.sheetDue ?? '', trackerDue: '', dueReason: n.dueReason ?? '',
+    assetsReady: n.stage !== 'creative', version: 1, handoffVersion: 0, genreTags: n.genreTags ?? [],
+  };
+};
+
+// Never creates a second task for the same deliverable and stage.
+export const addTasks = (board: Board, tasks: NewTask[], mixMinutes = 0): Write[] => {
+  const ids = new Set(board.tasks.map(t => t.id));
+  const out: Task[] = [];
+  const add = (t: Task) => { if (!ids.has(t.id)) { ids.add(t.id); out.push(t); } };
+  for (const n of tasks) {
+    if (!slug(n.title)) throw new PlanError('Add a title.');
+    if (!(n.estimatedMinutes > 0) || n.estimatedMinutes % 15) throw new PlanError('Hours must be positive, in 15 minute steps.');
+    add(makeTask(n));
+    if (mixMinutes > 0 && n.stage === 'creative') add(makeTask({ ...n, stage: 'mix', estimatedMinutes: mixMinutes, due: '', sheetDue: '', dueReason: '' }));
+  }
+  if (!out.length) throw new PlanError('These tasks already exist.');
+  return out.map(putTask);
+};
