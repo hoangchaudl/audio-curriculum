@@ -292,7 +292,7 @@ export const allocate = (board: Board, a: Allocation, reason = ''): Write[] => {
 };
 
 // Several new days of one task, each checked on top of the ones before, so they are saved together or not at all.
-const planned = (board: Board, a: Allocation, i: number): Board => ({
+export const planned = (board: Board, a: Allocation, i: number): Board => ({
   ...board,
   bookings: [...board.bookings, { ...a, id: `planned-${i}`, stage: board.tasks.find(t => t.id === a.taskId)?.stage, removal: '' } as Booking],
 });

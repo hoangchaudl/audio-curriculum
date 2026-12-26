@@ -117,6 +117,28 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await rate('binh', ['B', 'A', 'B', 'C', 'B', 'B', 'A', x]);
   await rate('cuong', ['B', x, x, x, x, x, x, x]);
   await rate('eng.one', ['B', 'B', 'A', 'A', 'A', 'B', 'B', 'B']);
+
+  // SEED_BATCH=1: a large fictional batch for Auto Allocate: 30 Creative + 30 Mix, 9 people, 15 working days.
+  if (process.env.SEED_BATCH) {
+    for (const [id, name] of [['giang', 'Demo Giang'], ['ha', 'Demo Hà'], ['khanh', 'Demo Khánh']]) {
+      await put(`operationsMembers/${email(id)}`, { email: email(id), name, role: 'member', title: 'sound_designer', active: true, updatedAt: new Date(), updatedBy: 'seed' });
+    }
+    const workdays = [];
+    for (let t = Date.parse('2026-12-28'); workdays.length < 15; t += 86400000) if (new Date(t).getUTCDay() % 6) workdays.push(new Date(t).toISOString().slice(0, 10));
+    const everyone = ['an', 'binh', 'cuong', 'dung', 'eng.one', 'eng.two', 'giang', 'ha', 'khanh'];
+    // Keeps the PTO and meetings seeded above; dung stays unconfirmed in the first week.
+    for (const who of everyone) for (const [i, d] of workdays.entries()) {
+      if (i < 4 && ['an', 'binh', 'cuong', 'eng.one', 'eng.two'].includes(who)) continue;
+      if (who === 'dung' && i < 5) continue;
+      await day(who, d, d === '2027-01-01' ? { capacityMinutes: 0 } : {});
+    }
+    for (let i = 0; i < 30; i++) {
+      const name = `Batch Show ${String(i + 1).padStart(2, '0')}`, due = workdays[5 + (i % 10)];
+      await task(name, 'T1', 'creative', 4 + (i % 4) * 2, due, { genreTags: [['Action', 'Romance', 'Fantasy', 'Comedy'][i % 4]] });
+      await task(name, 'T1', 'mix', 2 + (i % 2), due);
+    }
+    for (const who of ['giang', 'ha', 'khanh', 'dung']) await rate(who, who === 'ha' ? ['A', 'A', 'A', 'B', 'B', 'B', 'A', 'B'] : ['B', 'B', 'C', 'B', 'B', 'C', 'B', 'B']);
+  }
 });
 await env.cleanup();
 
