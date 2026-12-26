@@ -492,11 +492,6 @@ export const parseRoute = (hash: string): Route => {
   return { page: 'home' };
 };
 
-// Personal checklist ticks live only in this browser. Stored as item
-// indexes (no content), keyed by account + document version, so an edited
-// checklist starts fresh and nothing protected is left in storage.
-export const checklistKey = (uid: string, c: Pick<OpsContent, 'id' | 'updatedAt'>) => `opsChecklist:${uid}:${c.id}:${c.updatedAt ?? ''}`;
-
 // Only allow genuine YouTube hosts and video IDs in embedded content.
 export const workshopVideoId = (value: string): string | null => {
   try {

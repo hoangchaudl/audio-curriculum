@@ -3,7 +3,7 @@ import { catalogTitle } from './titleCatalog';
 import { buildAuFilename, productOf } from './model';
 import {
   canEvaluate, canGiveProducerFeedback, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, producerEntryValid, sampleStats,
-  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, findItem, itemKey, slugOf, draftFields, draftOf, matchesFilters,
+  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, findItem, itemKey, slugOf, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
 
@@ -78,10 +78,6 @@ describe('routes and filters', () => {
     expect(matchesFilters(c, { ...f, q: 'handoff' })).toBe(true);
     expect(matchesFilters(c, { ...f, workflow: 'Audible' })).toBe(false);
     expect(matchesFilters(c, { ...f, category: 'Mixing', workflow: 'WEBTOON' })).toBe(true);
-  });
-  it('checklist ticks are per account and per version', () => {
-    expect(checklistKey('u1', { id: 'c', updatedAt: 'v1' })).not.toBe(checklistKey('u2', { id: 'c', updatedAt: 'v1' }));
-    expect(checklistKey('u1', { id: 'c', updatedAt: 'v1' })).not.toBe(checklistKey('u1', { id: 'c', updatedAt: 'v2' }));
   });
   it('turns a Miro frame link into a view-only embed and ignores other links', () => {
     expect(miroEmbedUrl('https://miro.com/app/board/uXjVEKi4sPQ=/?moveToWidget=3458764&share_link_id=1'))

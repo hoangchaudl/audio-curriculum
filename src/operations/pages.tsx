@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderO
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
-  byUpdatedDesc, canEdit, checklistKey, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey,
+  byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey,
 } from './model';
 import { CHECKLIST_SEEDS, SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
@@ -317,17 +317,10 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
   );
 };
 
-// Personal ticks, kept in this browser only (never shared or reported).
-const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
+// Personal ticks are never saved: leaving or reloading the page starts a fresh run.
+const Checklist: React.FC<{ c: OpsContent }> = ({ c }) => {
   const t = useT();
-  const key = checklistKey(uid, c);
-  const [checked, setChecked] = useState<number[]>(() => {
-    try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; }
-  });
-  const save = (next: number[]) => {
-    setChecked(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage blocked: ticks last for this visit */ }
-  };
+  const [checked, setChecked] = useState<number[]>([]);
   const items = c.items ?? [];
   const isHead = (x: string) => x.startsWith('## ');
   const total = items.filter(x => !isHead(x)).length;
@@ -340,7 +333,7 @@ const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
         <span className="flex-1 h-1.5 rounded-full bg-gray-200 overflow-hidden" aria-hidden="true">
           <span className="block h-full bg-brand rounded-full transition-all" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
         </span>
-        <button onClick={() => save([])} disabled={!checked.length} className={secondaryBtn}>{t("Reset my checks")}</button>
+        <button onClick={() => setChecked([])} disabled={!checked.length} className={secondaryBtn}>{t("Reset my checks")}</button>
       </div>
       <ul className="divide-y divide-gray-200/50">
         {items.map((item, i) => isHead(item) ? (
@@ -349,7 +342,7 @@ const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
           <li key={i}>
             <label className="flex items-start gap-3 px-5 py-3 text-sm text-gray-800 cursor-pointer hover:bg-white/40 dark:hover:bg-white/5">
               <input type="checkbox" className="mt-0.5 w-4 h-4 accent-brand" checked={checked.includes(i)}
-                onChange={e => save(e.target.checked ? [...checked, i] : checked.filter(x => x !== i))} />
+                onChange={e => setChecked(e.target.checked ? [...checked, i] : checked.filter(x => x !== i))} />
               <span className={checked.includes(i) ? 'line-through text-gray-400' : ''}>
                 {item.split(/`([^`]+)`/).map((part, k) => k % 2 ? <code key={k} className="rounded bg-gray-100 dark:bg-white/10 px-1 py-0.5 text-[0.85em] text-rose-600">{part}</code> : part)}
               </span>
@@ -357,7 +350,12 @@ const Checklist: React.FC<{ uid: string; c: OpsContent }> = ({ uid, c }) => {
           </li>
         ))}
       </ul>
-      <p className="px-5 py-2.5 border-t border-gray-200/70 text-xs text-gray-500">{t("Your checks are saved only in this browser for your own use. They are not shared and are not a completion record.")}</p>
+      {total > 0 && done === total && (
+        <div className="px-5 py-4 border-t border-gray-200/70 flex justify-center">
+          <button onClick={() => setChecked([])} className={primaryBtn}>{t("Clear checklist")}</button>
+        </div>
+      )}
+      <p className="px-5 py-2.5 border-t border-gray-200/70 text-xs text-gray-500">{t("Your checks are not saved. They clear when you leave or reload this page.")}</p>
     </section>
   );
 };
@@ -461,7 +459,7 @@ export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; 
         <p className="text-sm text-gray-600 whitespace-pre-line">{c.assignees}</p>
         <a href="#/naming" className={secondaryBtn}>{t('Open Naming Builder')}</a>
       </section>}
-      {c.type === 'checklist' && <Checklist key={checklistKey(uid, c)} uid={uid} c={c} />}
+      {c.type === 'checklist' && <Checklist key={`${c.id}:${c.updatedAt}`} c={c} />}
       {(c.type === 'workshop' || c.type === 'sop') && (c.links ?? []).map((link, i) => {
         const videoId = workshopVideoId(link.url);
         return videoId ? <section key={i} className={`${card} space-y-3`}>
