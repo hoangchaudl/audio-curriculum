@@ -13,6 +13,7 @@ const people = [
   ['an', 'Demo An', 'member', 'sound_designer'],
   ['binh', 'Demo Bình', 'member', 'sound_designer'],
   ['cuong', 'Demo Cường', 'member', 'sound_designer'],
+  ['dung', 'Demo Dũng', 'member', 'sound_designer'],
   ['eng.one', 'Demo Engineer Một', 'member', 'audio_engineer'],
   ['eng.two', 'Demo Engineer Hai', 'member', 'audio_engineer'],
 ];

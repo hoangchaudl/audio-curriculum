@@ -20,6 +20,15 @@
       ],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "library-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "preview:library"
+      ],
+      "port": 3200
     }
   ]
 }
