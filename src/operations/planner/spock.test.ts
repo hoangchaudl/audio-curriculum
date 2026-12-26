@@ -33,6 +33,9 @@ describe('summary and dates', () => {
   it('reads type and half, checking unpaid leave before paid leave', () => {
     expect(parseSummary('An Test - Non paid leave')).toMatchObject({ name: 'An Test', type: 'non paid leave', half: '' });
     expect(parseSummary('An Test: PAID LEAVE (pm)')).toMatchObject({ name: 'An Test', type: 'paid leave', half: 'pm' });
+    // The live feed's shape: "Name - Type - All day" / "- PM only".
+    expect(parseSummary('Lâm Test - Paid Leave - All day')).toMatchObject({ name: 'Lâm Test', type: 'paid leave', half: '' });
+    expect(parseSummary('Lâm Test - Work From Home - PM only')).toMatchObject({ name: 'Lâm Test', type: 'work from home', half: 'pm' });
     expect(parseSummary('Lâm Test Work From Home AM')).toMatchObject({ name: 'Lâm Test', type: 'work from home', half: 'am' });
     expect(parseSummary('An Test Out of Office (Overtime)').type).toBe('out of office (overtime)');
     expect(parseSummary('An Test Sabbatical')).toMatchObject({ name: '', type: '' });
