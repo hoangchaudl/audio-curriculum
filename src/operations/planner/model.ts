@@ -38,6 +38,21 @@ export interface Task {
   handoffVersion: number; // version whose handoff was confirmed; 0 = none
   genreTags: string[];
   sheet?: SheetInfo; // shown beside the task; none of it sets a deadline
+  baselineMinutes?: number; // the estimate as first planned; absent on older tasks
+  etcMinutes?: number | null; // a planner's current estimate to complete
+  completedAt?: string; // YYYY-MM-DD a lead confirmed both the work and its time logs are complete
+  category?: string; // "Dialogue", "SFX", "QC": one task per category when a stage is split between people
+}
+
+// plannerDeliverables/{deliverableId}: the milestone facts of a deliverable. Its effort lives in the
+// tasks that share the id; a deliverable with tasks and no document is still shown, from the tasks.
+export interface Deliverable {
+  id: string; titleId: string; title: string; label: string;
+  milestone: string; // the team's own wording: "C R1", "Int CR1", "F"
+  due: string; dueTime: string; ownerId: string; priority: '' | 'high' | 'low';
+  delivered: string; // YYYY-MM-DD, '' = not yet
+  cancelled: boolean; // kept for history, hidden from the schedule
+  prerequisiteId: string; blocker: string; notes: string; link: string;
 }
 
 export interface SheetInfo { pod: string; voiceReady: string; externalCr1: string; final: string; batch: string }
@@ -71,10 +86,24 @@ export interface Day {
   ptoMinutes: number;
   meetingMinutes: number;
   wfh: boolean; // never reduces capacity
+  office?: boolean; // only ever set by hand: no record does not mean office
+  confirmed?: boolean; // false = written by an import that does not vouch for the whole day
+  spock?: SpockDay; // the calendar's own contribution, kept apart from the hand-entered fields
+  spockOff?: boolean; // a planner overruled the calendar for this day
 }
+// Morning and afternoon, as registered. keys are opaque event ids.
+export interface SpockDay { ptoAm: boolean; ptoPm: boolean; wfhAm: boolean; wfhPm: boolean; offAm?: boolean; offPm?: boolean; keys: string[] } // off = studio holiday
+
+export const calendarOf = (day?: Day) => (day && !day.spockOff ? day.spock : undefined);
+// A day counts as known when a person confirmed it, or the calendar accounts for both halves.
+export const isConfirmed = (day?: Day) => {
+  if (!day) return false;
+  const c = calendarOf(day);
+  return day.confirmed !== false || (!!c && !!(c.ptoAm || c.wfhAm || c.offAm) && !!(c.ptoPm || c.wfhPm || c.offPm));
+};
 
 // plannerPeople/{memberId}: overrides of the defaults taken from the Hub title.
-export interface PersonSettings { id: string; capacityMinutes?: number; eligibleStages?: Stage[] }
+export interface PersonSettings { id: string; capacityMinutes?: number; eligibleStages?: Stage[]; excluded?: boolean }
 
 export interface Person {
   id: string;
@@ -84,9 +113,10 @@ export interface Person {
   primaryStage: Stage;
   eligibleStages: Stage[];
   genrePolicy: 'use' | 'skip';
+  excluded?: boolean; // left out of capacity totals and forecasts; access is unaffected
 }
 
-export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[] }
+export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[]; deliverables?: Deliverable[] }
 
 export const planningPeople = (members: OpsMember[], settings: PersonSettings[], bookings: Booking[] = []): Person[] =>
   members
@@ -100,6 +130,7 @@ export const planningPeople = (members: OpsMember[], settings: PersonSettings[],
         primaryStage: (engineer ? 'mix' : 'creative') as Stage,
         eligibleStages: s?.eligibleStages ?? (engineer ? [...STAGES] : STAGES.filter(x => x !== 'mix')),
         genrePolicy: (engineer ? 'skip' : 'use') as Person['genrePolicy'],
+        ...(s?.excluded ? { excluded: true } : {}),
       };
     })
     .sort((a, b) => Number(a.primaryStage === 'mix') - Number(b.primaryStage === 'mix') || a.name.localeCompare(b.name, 'vi'));
@@ -129,17 +160,31 @@ export interface DayLoad {
   status: 'pto' | 'off' | 'unknown' | 'free' | 'booked';
   wfh: boolean;
   pto: number;
+  holiday: boolean; // the studio is closed for at least part of the day
 }
 
 export const dayLoad = (board: Board, person: Person, date: string, ignore?: string): DayLoad => {
   const day = board.days.find(d => d.memberId === person.id && d.date === date);
   const base = day?.capacityMinutes ?? (isWeekend(date) ? 0 : person.capacityMinutes);
-  const pto = day?.ptoMinutes ?? 0;
-  const capacity = Math.max(0, base - pto - (day?.meetingMinutes ?? 0));
+  const cal = calendarOf(day);
+  // Hand-entered and calendar leave describe the same absence: the larger one counts, they are never added.
+  const calendarPto = cal ? Math.round(base * (Number(cal.ptoAm) + Number(cal.ptoPm)) / 2) : 0;
+  const pto = Math.max(day?.ptoMinutes ?? 0, calendarPto);
+  // shortcut: meetings carry no time of day, so one inside a half day of leave is subtracted too; add times if that matters.
+  const closed = cal ? Math.round(base * (Number(!!cal.offAm) + Number(!!cal.offPm)) / 2) : 0;
+  const capacity = Math.max(0, base - closed - pto - (day?.meetingMinutes ?? 0));
   const booked = board.bookings.filter(b => b.memberId === person.id && b.date === date && active(b) && b.id !== ignore)
     .reduce((s, b) => s + b.minutes, 0);
-  const status = pto > 0 && pto >= base ? 'pto' : booked > 0 ? 'booked' : base === 0 ? 'off' : day ? 'free' : 'unknown';
-  return { capacity, booked, free: Math.max(0, capacity - booked), over: Math.max(0, booked - capacity), status, wfh: !!day?.wfh, pto };
+  const status = pto > 0 && pto >= base ? 'pto' : booked > 0 ? 'booked' : base === closed ? 'off' : isConfirmed(day) ? 'free' : 'unknown';
+  return { capacity, booked, free: Math.max(0, capacity - booked), over: Math.max(0, booked - capacity), holiday: closed > 0, status, wfh: !!(day?.wfh || cal?.wfhAm || cal?.wfhPm), pto };
+};
+
+// Which half to print beside a badge: '', 'AM' or 'PM'. A full day or a hand-entered amount has none.
+export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
+  const c = calendarOf(day);
+  if (!c) return '';
+  const am = c[`${what}Am`], pm = c[`${what}Pm`];
+  return am && !pm ? 'AM' : pm && !am ? 'PM' : '';
 };
 
 export const allocated = (board: Board, taskId: string, ignore?: string) =>
@@ -151,10 +196,8 @@ export const creativeOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'creative');
 export const mixOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'mix');
-export const handoffReady = (board: Board, mix: Task) => {
-  const c = creativeOf(board, mix);
-  return !c || c.handoffVersion === c.version;
-};
+export const handoffReady = (board: Board, mix: Task) =>
+  board.tasks.filter(t => t.deliverableId === mix.deliverableId && t.stage === 'creative').every(c => c.handoffVersion === c.version);
 
 // Warnings that need a person to look, per task. Nothing is ever moved automatically.
 export const taskWarnings = (board: Board, task: Task): string[] => {
@@ -192,7 +235,7 @@ export const backlogGroup = (board: Board, task: Task): BacklogGroup | null => {
 // Mix hours held on a date range, and mix hours still unbooked whose deadline falls before `to`.
 export const mixDemand = (board: Board, from: string, to: string) => ({
   booked: board.bookings.filter(b => b.stage === 'mix' && active(b) && b.date >= from && b.date <= to).reduce((s, b) => s + b.minutes, 0),
-  unbooked: board.tasks.filter(t => t.stage === 'mix' && (!effectiveDue(t) || effectiveDue(t) <= to)).reduce((s, t) => s + remaining(board, t), 0),
+  unbooked: board.tasks.filter(t => t.stage === 'mix' && !t.completedAt && (!effectiveDue(t) || effectiveDue(t) <= to)).reduce((s, t) => s + remaining(board, t), 0),
 });
 
 // ----- allocation -----
@@ -260,7 +303,7 @@ export const summariseLogs = (logs: TimeLog[], by: LogGroup, tasks: Task[], peop
 };
 
 // ----- writes -----
-export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots';
+export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots' | 'plannerDeliverables';
 export interface Write { col: Col; id: string; data: object | null }
 export class PlanError extends Error {}
 
@@ -342,17 +385,20 @@ export const formatChanges = (bookings: Booking[], people: Person[]) => bookings
 export interface NewTask {
   title: string; titleId?: string; kind: Kind; label: string; stage: Stage; estimatedMinutes: number;
   due?: string; sheetDue?: string; dueReason?: string; scope?: Task['scope']; genreTags?: string[]; sheet?: SheetInfo;
+  deliverableId?: string; category?: string;
 }
 export const deliverableIdOf = (titleId: string, kind: Kind, label: string) => [titleId, kind, slug(label) || 'all'].join('.');
 export const taskIdOf = (titleId: string, kind: Kind, label: string, stage: Stage) => `${deliverableIdOf(titleId, kind, label)}.${stage}`;
 
 export const makeTask = (n: NewTask): Task => {
   const titleId = n.titleId || slug(n.title);
+  const deliverableId = n.deliverableId || deliverableIdOf(titleId, n.kind, n.label);
+  const category = n.category?.trim() ?? '';
   return {
-    id: taskIdOf(titleId, n.kind, n.label, n.stage),
-    title: n.title.trim(), titleId, kind: n.kind, label: n.label.trim(), deliverableId: deliverableIdOf(titleId, n.kind, n.label),
+    id: [deliverableId, n.stage, ...(category ? [slug(category)] : [])].join('.'),
+    title: n.title.trim(), titleId, kind: n.kind, label: n.label.trim(), deliverableId, ...(category ? { category } : {}),
     stage: n.stage, scope: n.scope ?? (n.stage === 'internal' ? 'internal' : 'production'),
-    estimatedMinutes: n.estimatedMinutes, actualMinutes: null,
+    estimatedMinutes: n.estimatedMinutes, baselineMinutes: n.estimatedMinutes, actualMinutes: null,
     due: n.due ?? '', sheetDue: n.sheetDue ?? '', trackerDue: '', dueReason: n.dueReason ?? '',
     assetsReady: n.stage !== 'creative', version: 1, handoffVersion: 0, genreTags: n.genreTags ?? [], ...(n.sheet ? { sheet: n.sheet } : {}),
   };

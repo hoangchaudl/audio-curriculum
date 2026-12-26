@@ -86,6 +86,29 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await day('binh', '2026-12-31');
   for (const d of ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) await day('cuong', d, d === '2026-12-28' ? { meetingMinutes: 90 } : {});
 
+  // Delivery timeline: milestones with their own deadlines, split between people by category.
+  const milestone = async (title, label, name, due, work, extra = {}) => {
+    const titleId = title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const id = `${titleId}.${label.toLowerCase()}.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    await put(`plannerDeliverables/${id}`, {
+      id, titleId, title, label, milestone: name, due, dueTime: '', ownerId: email('an'), priority: '', delivered: '', cancelled: false,
+      prerequisiteId: '', blocker: '', notes: '', link: '', ...extra,
+    });
+    for (const [category, stage, need, who, date, booked] of work) {
+      const taskId = `${id}.${stage}.${category.toLowerCase()}`;
+      await put(`plannerTasks/${taskId}`, {
+        id: taskId, title, titleId, kind: 'episode', label, deliverableId: id, stage, category, scope: 'production', estimatedMinutes: need * 60, actualMinutes: null,
+        due, sheetDue: '', trackerDue: '', dueReason: '', assetsReady: true, version: 1, handoffVersion: 0, genreTags: [],
+      });
+      if (booked) await book(`${taskId}.${date}`, { id: taskId, title, label, stage }, who, date, booked);
+    }
+    return id;
+  };
+  await milestone('Fog Harbor', 'E68', 'C R1', '2026-12-29', [['Dialogue', 'creative', 4, 'dung', '2026-12-28', 4], ['SFX', 'creative', 4, 'cuong', '2026-12-28', 4], ['Mix', 'mix', 2, 'eng.two', '2026-12-29', 2]]);
+  const cr1 = await milestone('Silver Tails', 'E55', 'C R1', '2026-12-31', [['Dialogue', 'creative', 4, 'dung', '2026-12-29', 4], ['SFX', 'creative', 6, 'an', '2026-12-30', 4]]);
+  await milestone('Silver Tails', 'E55', 'F', '2026-12-31', [['Mix', 'mix', 4, 'eng.two', '2026-12-31', 4], ['QC', 'revise', 2, 'dung', '2026-12-31', 2]], { prerequisiteId: cr1 });
+  await milestone('Copper Nanny', 'E13', 'Int CR1', '2026-12-30', [['Dialogue', 'creative', 5, 'dung', '2026-12-30', 3]], { blocker: 'Waiting for framelock' });
+
   // Smart matching inputs: fictional titles, self-reported credits and official ratings.
   const libTitle = (id, name, genreTags) => put(`libraryTitles/${id}`, {
     id, name, aliases: [], genreTags, category: '', sources: [], namingCode: '', complexity: '', musicDirection: '', soundDirection: '', references: [], reviewed: true, v: 1,

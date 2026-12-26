@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import { Board, Deliverable, allocate, dayLoad, makeTask, planningPeople } from './model';
+import { closeDeliverable, createsCycle, health, listDeliverables, saveDeliverable, suggest } from './deliverables';
+
+const TODAY = '2026-12-28';
+const people = planningPeople(['an', 'lan'].map(n => ({ id: n, email: n, name: n, role: 'member' as const, title: n === 'lan' ? 'audio_engineer' as const : 'sound_designer' as const, active: true })), []);
+const doc = (id: string, extra: Partial<Deliverable> = {}): Deliverable => ({
+  id, titleId: 'fog', title: 'Fog', label: 'E68', milestone: 'C R1', due: '2026-12-31', dueTime: '', ownerId: '', priority: '', delivered: '', cancelled: false,
+  prerequisiteId: '', blocker: '', notes: '', link: '', ...extra,
+});
+const task = (deliverableId: string, hours: number, category = 'SFX', stage: 'creative' | 'mix' = 'creative', due = '2026-12-31') =>
+  makeTask({ title: 'Fog', kind: 'episode', label: 'E68', stage, estimatedMinutes: hours * 60, due, deliverableId, category });
+const book = (b: Board, taskId: string, memberId: string, date: string, hours: number) => {
+  const [w] = allocate(b, { taskId, memberId, date, minutes: hours * 60, role: 'primary' }, 'test');
+  return { ...b, bookings: [...b.bookings, w.data as Board['bookings'][number]] };
+};
+const board = (p: Partial<Board> = {}): Board => ({ tasks: [], bookings: [], days: [], people, ...p });
+const only = (b: Board) => health(b, listDeliverables(b)[0], TODAY);
+
+describe('deliverables', () => {
+  it('shows legacy tasks as a deliverable without any document', () => {
+    const [item] = listDeliverables(board({ tasks: [task('d', 4), task('d', 2, '', 'mix', '2027-01-04')] }));
+    expect(item).toMatchObject({ id: 'd', due: '2027-01-04', stored: false });
+    expect(item.tasks).toHaveLength(2);
+  });
+  it('reports a 2 hour shortfall, suggests the same person, and clears once applied', () => {
+    let b = board({ tasks: [task('d', 6)] });
+    b = book(b, b.tasks[0].id, 'an', '2026-12-30', 4);
+    expect(only(b)).toMatchObject({ key: 'allocate', missing: 120 });
+    const s = suggest(b, listDeliverables(b)[0], TODAY)!;
+    expect(s).toMatchObject({ memberId: 'an', minutes: 120 });
+    expect(only(book(b, s.taskId, s.memberId, s.date, 2))).toMatchObject({ key: 'ontrack', missing: 0 });
+  });
+  it('does not count hours after the deadline, and keeps bookings when the deadline moves', () => {
+    let b = board({ tasks: [task('d', 4)], deliverables: [doc('d')] });
+    b = book(b, b.tasks[0].id, 'an', '2026-12-30', 4);
+    const writes = saveDeliverable(b, doc('d', { due: '2026-12-29' }));
+    expect(writes.map(w => w.col)).toEqual(['plannerDeliverables', 'plannerTasks']);
+    const moved = board({ tasks: [writes[1].data as Board['tasks'][number]], bookings: b.bookings, deliverables: [writes[0].data as Deliverable] });
+    expect(only(moved)).toMatchObject({ key: 'risk', missing: 240 });
+  });
+  it('gives a hand-made deliverable the title id its tasks get', () => {
+    const d = doc('n', { titleId: '', title: 'New One' });
+    expect((saveDeliverable(board(), d)[0].data as Deliverable).titleId).toBe('new-one');
+    expect(listDeliverables(board({ deliverables: [d] }))[0].titleId).toBe('new-one');
+  });
+  it('separates blocked from short of capacity, and refuses loops', () => {
+    const b = board({ tasks: [task('a', 4), task('b', 2, 'QC')], deliverables: [doc('a'), doc('b', { prerequisiteId: 'a', milestone: 'F' })] });
+    const all = listDeliverables(b);
+    expect(health(b, all.find(x => x.id === 'b')!, TODAY, all).key).toBe('blocked');
+    expect(only(board({ tasks: [task('a', 4)], deliverables: [doc('a', { blocker: 'Waiting for framelock' })] })).key).toBe('blocked');
+    expect(createsCycle(all, 'a', 'b')).toBe(true);
+    expect(() => saveDeliverable(b, doc('a', { prerequisiteId: 'b' }))).toThrow('loop');
+  });
+  it('handles unestimated, overdue and delivered; a holiday removes the day', () => {
+    expect(only(board({ deliverables: [doc('x')] })).key).toBe('unestimated');
+    expect(only(board({ deliverables: [doc('x', { due: '2026-12-24' })] })).key).toBe('overdue');
+    const b = board({ tasks: [task('d', 4)], deliverables: [doc('d')] });
+    const writes = closeDeliverable(b, listDeliverables(b)[0], { delivered: TODAY }, TODAY);
+    expect((writes[1].data as Board['tasks'][number]).completedAt).toBe(TODAY);
+    const holiday = board({ days: [{ id: 'an_2027-01-01', memberId: 'an', date: '2027-01-01', capacityMinutes: 0, ptoMinutes: 0, meetingMinutes: 0, wfh: false }] });
+    expect(dayLoad(holiday, people.find(p => p.id === 'an')!, '2027-01-01').capacity).toBe(0);
+  });
+});

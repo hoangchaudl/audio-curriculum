@@ -63,7 +63,7 @@ export const LogSummary: React.FC<{ board: Board; logs: TimeLog[]; onClose: () =
   const rows = summariseLogs(logs, by, board.tasks, board.people);
   const diff = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${hours(Math.abs(n))}`;
   return (
-    <Dialog title={t('Time logged')} onClose={onClose} error="" wide>
+    <Dialog title={t('Time Logged')} onClose={onClose} error="" wide>
       <Field label={t('Total by')}>
         <select value={by} onChange={e => setBy(e.target.value as LogGroup)} className={`${input} !w-auto`}>
           {GROUPS.map(([k, label]) => <option key={k} value={k}>{t(label)}</option>)}

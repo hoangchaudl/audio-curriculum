@@ -10,7 +10,7 @@ import {
 } from './matching';
 import {
   Allocation, Board, PlanError, Person, Task, Write, addDays, allocate, checkAllocation, creativeOf, dayLoad, effectiveDue,
-  handoffReady, hours, isWeekend, mixOf, planned, remaining,
+  handoffReady, hours, isWeekend, isConfirmed, mixOf, planned, remaining,
 } from './model';
 
 export interface Policy {
@@ -65,7 +65,7 @@ const prevWorkday = (d: string) => { do d = addDays(d, -1); while (isWeekend(d))
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // Anything with hours left, plus tasks with no estimate so they can be reported.
-export const needsPlan = (board: Board, t: Task) => remaining(board, t) > 0 || !(t.estimatedMinutes > 0);
+export const needsPlan = (board: Board, t: Task) => !t.completedAt && (remaining(board, t) > 0 || !(t.estimatedMinutes > 0));
 
 // ----- fingerprint: what the plan was computed from -----
 const stable = (v: unknown): string => JSON.stringify(v, (_k, x) =>
@@ -118,7 +118,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
   const people: Person[] = [...board.people].sort(byId);
   const personIndex = new Map(people.map((p, i) => [p.id, i]));
   const D = dates.length, engineers = people.map((p, i) => (p.eligibleStages.includes('mix') ? i : -1)).filter(i => i >= 0);
-  const recorded = new Set(board.days.map(d => `${d.memberId}_${d.date}`));
+  const recorded = new Set(board.days.filter(isConfirmed).map(d => `${d.memberId}_${d.date}`));
   const cells: Cell[] = people.flatMap(p => dates.map(date => {
     const load = dayLoad(board, p, date);
     const mine = board.bookings.filter(b => b.memberId === p.id && b.date === date && !b.removal);
@@ -497,7 +497,7 @@ export const preflight = (board: Board, taskIds: string[], today: string, policy
   const from = policy.from > today ? policy.from : today;
   const dates: string[] = [];
   for (let d = from; d <= policy.to && dates.length < 120; d = addDays(d, 1)) dates.push(d);
-  const loads = board.people.flatMap(p => dates.map(date => ({ p, date, load: dayLoad(board, p, date), known: board.days.some(x => x.memberId === p.id && x.date === date) })));
+  const loads = board.people.flatMap(p => dates.map(date => ({ p, date, load: dayLoad(board, p, date), known: isConfirmed(board.days.find(x => x.memberId === p.id && x.date === date)) })));
   // Each person counted once, so shared engineer hours never appear twice.
   const freeFor = (test: (p: Person) => boolean, until: string) => loads.filter(l => l.known && l.date <= until && test(l.p)).reduce((s, l) => s + floor15(l.load.free), 0);
   const stages = [...new Set(tasks.map(t => t.stage))].sort();
