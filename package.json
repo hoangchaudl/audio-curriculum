@@ -12,7 +12,7 @@
     "test": "vitest run src",
     "preview:planner": "firebase emulators:exec --only auth,firestore --project demo-audio-curriculum \"node scripts/seed-planner-demo.mjs && VITE_FIREBASE_EMULATORS=true vite\"",
     "preview:library": "VITE_FIRESTORE_PORT=8280 VITE_AUTH_PORT=9299 firebase emulators:exec --config firebase.library.json --only auth,firestore --project demo-audio-curriculum \"node scripts/seed-planner-demo.mjs && VITE_FIREBASE_EMULATORS=true vite --port=3200 --strictPort\"",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-audio-curriculum \"node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/operations.rules.test.mjs tests/planner.rules.test.mjs tests/library.rules.test.mjs\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-audio-curriculum \"node --test --test-concurrency=1 tests/firestore.rules.test.mjs tests/operations.rules.test.mjs tests/planner.rules.test.mjs tests/planner-logs.rules.test.mjs tests/library.rules.test.mjs\""
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",

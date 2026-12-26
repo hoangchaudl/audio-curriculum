@@ -1,7 +1,8 @@
 // Pasted TSV/CSV: the deadline sheet, and Production Tracker snapshots.
 // Read-only adapters; nothing here talks to Google or the Tracker.
 import {
-  Board, Booking, Day, KINDS, Kind, PlanError, Person, STAGES, Stage, Write, addDays, dayId, deaccent, isDate, newId, putTask, slug, taskIdOf,
+  Board, Booking, Day, KINDS, Kind, PlanError, Person, STAGES, SheetInfo, Stage, Task, Write, addDays, addTasks, dayId, deaccent, isDate, newId, putTask,
+  slug, taskIdOf,
 } from './model';
 
 export const parseTable = (text: string): string[][] => {
@@ -80,7 +81,8 @@ export const guessMapping = (rows: string[][], fields: readonly { key: string; l
 };
 
 export interface DeadlineRow {
-  line: number; title: string; label: string; due: string; voiceReady: string;
+  line: number; title: string; titleId: string; label: string; due: string; voiceReady: string;
+  pod: string; externalCr1: string; final: string; batch: string;
   assumedYear: boolean; errors: string[];
   status: 'new' | 'duplicate' | 'changed' | 'error';
   previousDue?: string;
@@ -88,30 +90,121 @@ export interface DeadlineRow {
 
 export const readDeadlines = (
   rows: string[][], header: number, mapping: Mapping, board: Board, today: string, order: 'mdy' | 'dmy', stage: Stage,
+  aliases: Record<string, string> = {}, // slug(sheet title) -> titleId, approved by a planner
 ): DeadlineRow[] => {
   const seen = new Set<string>();
   return rows.slice(header + 1).map((r, i) => {
     const at = (k: DeadlineField) => (mapping[k] === undefined ? '' : r[mapping[k]!] ?? '').trim();
-    const cr1 = parseDate(at('internalCr1'), today, order), voice = parseDate(at('voiceReady'), today, order);
+    const cr1 = parseDate(at('internalCr1'), today, order);
+    // Shown only, so text that isn't a date ("TBD") is kept as written.
+    const info = (k: DeadlineField) => parseDate(at(k), today, order).date || at(k);
     const title = at('title'), label = at('label');
     const errors = [!title && 'Missing title', !label && 'Missing trailer', cr1.error].filter(Boolean) as string[];
     // Internal CR1 is the Creative Draft deadline only; never used for Revise, Mix or episodes.
     const due = stage === 'creative' ? cr1.date : '';
-    const id = taskIdOf(slug(title), 'trailer', label, stage);
+    const titleId = aliases[slug(title)] ?? slug(title);
+    const id = taskIdOf(titleId, 'trailer', label, stage);
     const existing = board.tasks.find(t => t.id === id);
     const status = errors.length ? 'error' : seen.has(id) ? 'duplicate' : !existing ? 'new'
       : due && existing.sheetDue !== due ? 'changed' : 'duplicate';
     seen.add(id);
-    return { line: header + 2 + i, title, label, due, voiceReady: voice.date, assumedYear: !!cr1.assumedYear && stage === 'creative', errors, status, previousDue: existing?.sheetDue };
+    return {
+      line: header + 2 + i, title, titleId, label, due, voiceReady: info('voiceReady'), pod: at('pod'), externalCr1: info('externalCr1'), final: info('final'), batch: at('batch'), assumedYear: !!cr1.assumedYear && stage === 'creative', errors, status, previousDue: existing?.sheetDue };
   });
 };
 
+export const sheetInfo = (r: DeadlineRow): SheetInfo => ({ pod: r.pod, voiceReady: r.voiceReady, externalCr1: r.externalCr1, final: r.final, batch: r.batch });
+// An empty cell or unmapped column never erases what an earlier read recorded.
+const mergedInfo = (t: Task, r: DeadlineRow): SheetInfo =>
+  Object.fromEntries(Object.entries(sheetInfo(r)).map(([k, v]) => [k, v || t.sheet?.[k as keyof SheetInfo] || ''])) as unknown as SheetInfo;
+
 // A new sheet date replaces the sheet date; a hand-overridden due date (with a reason) stays.
+// An emptied sheet cell keeps the last known date.
 export const applyDeadlineChanges = (board: Board, rows: DeadlineRow[], stage: Stage): Write[] => rows.map(r => {
-  const t = board.tasks.find(x => x.id === taskIdOf(slug(r.title), 'trailer', r.label, stage));
+  const t = board.tasks.find(x => x.id === taskIdOf(r.titleId, 'trailer', r.label, stage));
   if (!t) throw new PlanError('This task no longer exists.');
-  return putTask({ ...t, sheetDue: r.due, due: t.dueReason ? t.due : r.due });
+  const sheet = mergedInfo(t, r);
+  return putTask({ ...t, sheetDue: r.due || t.sheetDue, due: t.dueReason || !r.due ? t.due : r.due, ...(Object.values(sheet).some(Boolean) ? { sheet } : {}) });
 });
+
+// ----- deadline sheet read from Google -----
+// Columns are found by header name only; a renamed or repeated header is reported, never guessed.
+const headerName = (s: string) => deaccent(s).replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
+export const mapSheetHeaders = (header: string[]) => {
+  const mapping: Mapping = {};
+  const missing: string[] = [], repeated: string[] = [];
+  for (const f of DEADLINE_FIELDS) {
+    const hits = header.flatMap((c, i) => (headerName(c) === headerName(f.label) ? [i] : []));
+    if (hits.length === 1) mapping[f.key] = hits[0];
+    else (hits.length ? repeated : missing).push(f.label);
+  }
+  return { mapping, missing, repeated };
+};
+
+export type DiffKind = 'conflict' | 'changed' | 'new' | 'missing' | 'invalid' | 'unchanged';
+export interface Diff {
+  key: string; // task id, so row order never matters
+  kind: DiffKind; row: DeadlineRow; task?: Task;
+  writable: boolean; // applying it would change something
+  held: string; // Tracker or hand-set date that beats the sheet
+  bookings: Booking[]; late: Booking[]; // late = after the date the task would be due
+  signature: string; // what the user saw; apply refuses if it no longer matches
+}
+
+// `values` is the sheet range as read: header row first.
+export const diffDeadlines = (values: string[][], board: Board, today: string, aliases: Record<string, string> = {}): Diff[] => {
+  const { mapping } = mapSheetHeaders(values[0] ?? []);
+  const rows = readDeadlines(values, 0, mapping, board, today, 'mdy', 'creative', aliases)
+    // The range starts at sheet row 2.
+    .map(r => ({ ...r, line: r.line + 1 }))
+    .filter(r => r.title || r.label);
+  const idOf = (r: DeadlineRow) => taskIdOf(r.titleId, 'trailer', r.label, 'creative');
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(idOf(r), (count.get(idOf(r)) ?? 0) + 1);
+  return rows.map(r => {
+    const repeated = !!r.title && !!r.label && count.get(idOf(r))! > 1;
+    const row = repeated ? { ...r, errors: [...r.errors, 'Same title and trailer on more than one row'] } : r;
+    const key = row.errors.length ? `${idOf(row)}#${row.line}` : idOf(row);
+    const task = row.errors.length ? undefined : board.tasks.find(t => t.id === key);
+    const bookings = task ? board.bookings.filter(b => b.taskId === task.id && !b.removal) : [];
+    const held = task ? task.trackerDue || (task.dueReason ? task.due : '') : '';
+    const due = held || row.due || task?.due || '';
+    const late = due ? bookings.filter(b => b.date > due) : [];
+    const changed = !!task && ((!!row.due && row.due !== task.sheetDue)
+      || Object.entries(sheetInfo(row)).some(([k, v]) => !!v && v !== task.sheet?.[k as keyof SheetInfo]));
+    const kind: DiffKind = row.errors.length ? 'invalid'
+      : task && held && row.due && held !== row.due ? 'conflict'
+      : !row.due ? 'missing'
+      : !task ? 'new' : changed ? 'changed' : 'unchanged';
+    const writable = kind !== 'invalid' && (!task || changed);
+    const signature = JSON.stringify([kind, row.due, sheetInfo(row), task && [task.due, task.sheetDue, task.trackerDue, task.dueReason], bookings.map(b => [b.id, b.date, b.memberId]).sort()]);
+    return { key, kind, row, task, writable, held, bookings, late, signature };
+  });
+};
+
+// `chosen` is task id -> signature from the preview. Recomputed against the board
+// being written, so a change in between stops the apply instead of overwriting.
+export const planSheetApply = (
+  board: Board, values: string[][], today: string, aliases: Record<string, string>,
+  chosen: Map<string, string>, estimateMinutes: number, mixMinutes: number,
+): Write[] => {
+  const diffs = diffDeadlines(values, board, today, aliases);
+  const picked = [...chosen].map(([key, signature]) => {
+    const d = diffs.find(x => x.key === key);
+    if (!d || (d.writable && d.signature !== signature)) throw new PlanError('The board changed since this preview. Check the rows again, then apply.');
+    return d;
+  }).filter(d => d.writable); // already applied (a retry, or another tab): nothing to do
+  const fresh = picked.filter(d => !d.task);
+  return [
+    ...(fresh.length ? addTasks(board, fresh.map(({ row }) => ({
+      // An approved alias keeps the name already used on the board.
+      title: board.tasks.find(t => t.titleId === row.titleId)?.title ?? row.title,
+      titleId: row.titleId, kind: 'trailer' as const, label: row.label, stage: 'creative' as const,
+      estimatedMinutes: estimateMinutes, due: row.due, sheetDue: row.due, sheet: sheetInfo(row),
+    })), mixMinutes) : []),
+    ...applyDeadlineChanges(board, picked.filter(d => d.task).map(d => d.row), 'creative'),
+  ];
+};
 
 // ----- Tracker snapshot -----
 export const TRACKER_FIELDS = [

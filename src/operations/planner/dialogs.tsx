@@ -16,6 +16,7 @@ import {
 import type { Run } from './Planner';
 import { ExperiencePanel } from './Experience';
 import { Library, findTitle } from './library';
+import { DeadlineSheet } from './DeadlineSheet';
 
 // The team's Production Tracker: official bookings are made there, by hand for now.
 export const TRACKER_URL = 'https://tracker-dashboard-opal.vercel.app/operations#cal-dept';
@@ -184,6 +185,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
             </select>
           </Field>
         )}
+        {task?.sheet && <p className="text-xs text-gray-600">{t('From the sheet')}: {([['External CR1', task.sheet.externalCr1], ['Final', task.sheet.final], ['Voice Ready', task.sheet.voiceReady], ['Delivery Batch', task.sheet.batch], ['Pod', task.sheet.pod]] as const).filter(x => x[1]).map(([k, v]) => `${t(k)} ${v}`).join(' · ')}</p>}
         {task?.stage === 'creative' && <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.assetsReady} onChange={e => set({ assetsReady: e.target.checked })} />{t('Assets are ready')}</label>}
         {!task && f.stage === 'creative' && !mixExists && <>
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t('Also create the Mix/Master task')}</label>
@@ -289,7 +291,7 @@ const PasteControls: React.FC<{ paste: ReturnType<typeof usePaste>; fields: read
   </>;
 };
 
-export const DeadlineImport: React.FC<Common> = ({ board, run, busy, error, onClose }) => {
+export const DeadlineImport: React.FC<Common & { onReview: () => void; onSnapshot: () => void }> = ({ board, run, busy, error, onClose, onReview, onSnapshot }) => {
   const t = useT();
   const paste = usePaste(DEADLINE_FIELDS);
   const [stage, setStage] = useState<Stage>('creative');
@@ -311,6 +313,7 @@ export const DeadlineImport: React.FC<Common> = ({ board, run, busy, error, onCl
   };
   return (
     <Dialog title={t('Import deadlines')} onClose={onClose} error={error} wide>
+      <DeadlineSheet board={board} run={run} busy={busy} onClose={onClose} onReview={onReview} onSnapshot={onSnapshot} />
       <p className="text-xs text-gray-600">{t('Copy the rows you need from the Trailer Deadlines tab, including its header row. Nothing is saved until you choose rows.')}</p>
       <PasteControls paste={paste} fields={DEADLINE_FIELDS} placeholder={'Title\tTrailer\t…\tInternal CR1'} />
       {rows.length > 0 && <>

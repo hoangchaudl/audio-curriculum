@@ -718,6 +718,11 @@ service cloud.firestore {
       allow update: if isOpsLeader() && request.resource.data.keys().hasOnly(['rev']) &&
                     request.resource.data.rev == resource.data.rev + 1;
     }
+    // When the deadline sheet was last read and applied, and approved title aliases.
+    match /plannerMeta/sheet {
+      allow read: if isOpsLeader();
+      allow create, update: if isOpsLeader() && request.resource.data.keys().hasOnly(['readAt', 'appliedAt', 'appliedBy', 'aliases']);
+    }
     function plannerWrite() {
       let meta = /databases/$(database)/documents/plannerMeta/board;
       return isOpsLeader() && existsAfter(meta) &&
@@ -728,7 +733,9 @@ service cloud.firestore {
       allow create, update: if plannerWrite() && request.resource.data.id == id &&
                             request.resource.data.title is string && request.resource.data.title.size() <= 200 &&
                             request.resource.data.stage in ['creative', 'mix', 'revise', 'internal'] &&
-                            request.resource.data.estimatedMinutes is int && request.resource.data.estimatedMinutes > 0;
+                            request.resource.data.estimatedMinutes is int && request.resource.data.estimatedMinutes > 0 &&
+                            // Actual time is derived from plannerTimeLogs, never stored on the task.
+                            request.resource.data.get('actualMinutes', null) == null;
       allow delete: if plannerWrite();
     }
     match /plannerBookings/{id} {
@@ -747,6 +754,36 @@ service cloud.firestore {
              d.state in ['draft', 'approved', 'entered', 'verified', 'confirmed'] &&
              d.removal in ['', 'draft', 'approved'] &&
              d.visible == (d.state in ['verified', 'confirmed']);
+    }
+    // Actual time: one document per work session, written only by the person who
+    // worked it, against their own confirmed booking. Leadership/admins read all.
+    match /plannerTimeLogs/{id} {
+      // `resource == null`: saving checks whether this session already exists.
+      allow get: if isOpsLeader() || (isOpsReader() && (resource == null || resource.data.memberId == tokenEmail()));
+      allow list: if isOpsLeader() || (isOpsReader() && resource.data.memberId == tokenEmail());
+      allow create: if isOpsReader() && plannerLogValid(id) && plannerLogOnOwnBooking() &&
+                    request.resource.data.createdAt == request.time;
+      allow update: if isOpsReader() && resource.data.memberId == tokenEmail() && plannerLogValid(id) &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['workDate', 'minutes', 'type', 'reason', 'blocker', 'updatedAt']);
+      allow delete: if isOpsReader() && resource.data.memberId == tokenEmail();
+    }
+    function plannerLogValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'bookingId', 'taskId', 'memberId', 'title', 'label', 'stage', 'workDate', 'minutes', 'type',
+                               'reason', 'blocker', 'createdAt', 'updatedAt']) &&
+             d.keys().size() == 14 && d.id == id && d.memberId == tokenEmail() &&
+             d.workDate is string && d.workDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             d.minutes is int && d.minutes > 0 && d.minutes <= 1440 &&
+             d.type in ['production', 'revision'] &&
+             d.reason is string && d.reason.size() <= 500 && d.blocker is string && d.blocker.size() <= 500 &&
+             d.updatedAt == request.time;
+    }
+    // The task and stage are copied from the booking, so they can't be made up.
+    function plannerLogOnOwnBooking() {
+      let d = request.resource.data;
+      let b = get(/databases/$(database)/documents/plannerBookings/$(d.bookingId)).data;
+      return b.memberId == tokenEmail() && b.visible == true && b.taskId == d.taskId && b.stage == d.stage &&
+             b.title == d.title && b.label == d.label;
     }
     match /plannerDays/{id} {
       allow read: if isOpsLeader();

@@ -36,7 +36,7 @@ export const db = getFirestore(app, useEmulators ? '(default)' : "ai-studio-c456
 export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 
 if (useEmulators) {
-  // Ports are overridable so two local previews can run side by side.
-  connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_PORT || 8080));
+  // The port variables are only for running beside another emulator that holds the defaults.
+  connectFirestoreEmulator(db, '127.0.0.1', Number(import.meta.env.VITE_FIRESTORE_PORT) || 8080);
   connectAuthEmulator(auth, `http://127.0.0.1:${import.meta.env.VITE_AUTH_PORT || 9099}`, { disableWarnings: true });
 }

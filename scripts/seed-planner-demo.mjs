@@ -5,9 +5,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
 
 const PROJECT = 'demo-audio-curriculum';
-// `firebase emulators:exec` sets these; the defaults match firebase.json.
 const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099'}`;
-const FIRESTORE_PORT = Number(process.env.FIRESTORE_EMULATOR_HOST?.split(':').pop() || 8080);
 const PASSWORD = 'preview-only-123'; // emulator accounts only
 
 const people = [
@@ -36,7 +34,7 @@ for (const [id] of people) {
 
 const env = await initializeTestEnvironment({
   projectId: PROJECT,
-  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: FIRESTORE_PORT },
+  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
 });
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
@@ -59,7 +57,7 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   const m1 = await task('Paper Lanterns', 'T1', 'mix', 3, '2027-01-04');
   await task('Paper Lanterns', 'T2', 'creative', 6, '2027-01-07');
   await task('Paper Lanterns', 'T2', 'mix', 2, '2027-01-08');
-  await task('Tidal Courier', 'T4', 'creative', 6, '2027-01-04');
+  await task('Tidal Courier', 'T4', 'creative', 6, '2027-01-04', { trackerDue: '2027-01-04' });
   await task('Tidal Courier', 'T4', 'mix', 2, '');
   await task('Tidal Courier', 'T4B', 'creative', 4, '', { assetsReady: false });
   const t5 = await task('Night Orchard', 'T7', 'creative', 8, '2026-12-30');
