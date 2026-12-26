@@ -67,6 +67,29 @@ describe('planner: reading', () => {
   });
 });
 
+// Suggest PIC needs both planner management and evaluation access: only leadership and admins have both.
+describe('planner: smart matching inputs', () => {
+  const named = async (uid, email) => {
+    await seed((db) => setDoc(doc(db, `operationsMembers/${email}`), { email, name: uid, role: 'member', active: true }));
+    return env.authenticatedContext(uid, { email, email_verified: true }).firestore();
+  };
+  const planning = ['plannerTasks', 'plannerDays', 'libraryCredits', 'libraryTitles'];
+  it('leadership and admins read evaluations, planner and library', async () => {
+    for (const uid of ['lead', 'boss']) for (const path of ['operationsEvaluations', ...planning]) await assertSucceeds(getDocs(collection(as(uid), path)));
+  });
+  it('a named evaluator reads evaluations but none of the planner or library', async () => {
+    const db = await named('tux', 'tuxedo@story.co');
+    await assertSucceeds(getDocs(collection(db, 'operationsEvaluations')));
+    for (const path of planning) await assertFails(getDocs(collection(db, path)));
+  });
+  it('members, editors, inactive leaders and anonymous visitors read neither', async () => {
+    await seed((db) => setDoc(doc(db, `operationsMembers/${emailOf('gone')}`), { email: emailOf('gone'), name: 'gone', role: 'leadership', active: false }));
+    for (const db of [as('member'), as('editor'), as('gone'), env.unauthenticatedContext().firestore()]) {
+      for (const path of ['operationsEvaluations', ...planning]) await assertFails(getDocs(collection(db, path)));
+    }
+  });
+});
+
 describe('planner: writing', () => {
   it('members and editors cannot write, not even their own booking', async () => {
     for (const uid of ['member', 'editor']) {
