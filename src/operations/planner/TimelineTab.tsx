@@ -10,6 +10,7 @@ import {
 import { Effort, HEALTH, Health, HealthKey, Item, closeDeliverable, health, itemName, listDeliverables, newDeliverableId, relatedBookings, saveDeliverable, suggest, toDoc } from './deliverables';
 import { Dialog, Field, Menu } from './dialogs';
 import type { Run } from './Planner';
+import { LaunchSync } from './LaunchSync';
 
 const COLORS = [
   'border-l-blue-500 bg-blue-500/12', 'border-l-emerald-500 bg-emerald-500/12', 'border-l-purple-500 bg-purple-500/12',
@@ -55,6 +56,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
   const thisWeek = mondayOf(isWeekend(today) ? addDays(today, 2) : today);
   const [monday, setMonday] = useState(thisWeek);
   const [weeks, setWeeks] = useState(1);
+  const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState('');
   const [quick, setQuick] = useState<QuickFilter>('');
   const [who, setWho] = useState<PeopleFilter>('');
@@ -152,6 +154,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
         <select aria-label={t('Weeks ahead')} value={weeks} onChange={e => setWeeks(Number(e.target.value))} className={`${input} !w-auto`}>
           {[1, 2, 4].map(n => <option key={n} value={n}>{t(n === 1 ? '1 week' : '{count} weeks', { count: n })}</option>)}
         </select>
+        <button className={secondaryBtn} onClick={() => setSyncing(true)}>{t('Sync Launch Calendar')}</button>
         <button className={primaryBtn} onClick={() => setEditing({ due: today })}>＋ {t('New deliverable')}</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -257,6 +260,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
         onAdd={() => setAdding({ itemId: sel.id })} onAllocate={onAllocate} />
         : <p className="text-xs text-gray-500">{t('Select a deliverable to see who works on it. Drag a deadline to move it; drag work to move or reassign it.')}</p>}
 
+      {syncing && <LaunchSync board={board} run={run} busy={busy} onClose={() => setSyncing(false)} />}
       {editing && <DeliverableDialog board={board} all={all} {...editing} run={run} busy={busy} onClose={() => setEditing(null)} onSaved={setSelected} />}
       {adding && (
         <Dialog title={t('Add work')} onClose={() => setAdding(null)} error="">

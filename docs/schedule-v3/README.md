@@ -47,3 +47,14 @@ Deploy web trước rules thì tab này không đọc được `plannerDeliverab
 - Kéo thả thử bằng DragEvent giả lập, chưa thử bằng chuột thật. Chưa lưu thử một lần kéo đổi người, chưa xem lại màn hình của member, chưa thử hai người sửa cùng lúc trên trình duyệt (dùng cơ chế board version đã có).
 
 Ảnh trong `screenshots/`.
+
+## Sync Launch Calendar
+
+Nút **Sync Launch Calendar** trên Timeline đọc sự kiện từ 7 ngày trước đến 90 ngày tới, dạng `[chặng] Title số tập`, cho bạn xem trước rồi mới lưu. Sự kiện nhận diện bằng ID, chỉ cập nhật title, chặng, ngày. Bài đã huỷ hoặc đã giao trong app thì giữ nguyên. Mục bị xoá khỏi lịch và mục có thể trùng bài nhập tay không được tick sẵn.
+
+Cài đặt một lần:
+
+1. Google Cloud project `audio-hub-sheets`: bật **Google Calendar API**, thêm scope `calendar.readonly` vào màn hình consent.
+2. Vercel: biến `VITE_LAUNCH_CALENDAR_ID` = Calendar ID (Google Calendar → cài đặt lịch → Integrate calendar), rồi deploy lại.
+
+Thiếu `VITE_GOOGLE_CLIENT_ID` (preview local) thì hiện dữ liệu demo. Chưa thử đọc lịch thật.
