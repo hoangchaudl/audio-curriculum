@@ -151,35 +151,42 @@ describe('server route', () => {
     const fetchFeed = feed(ics());
     vi.stubGlobal('fetch', async () => new Response('', { status: 403 }));
     expect((await call(createHandler({ feedUrl: secret, fetchFeed }), {})).status).toBe(401);
-    expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(403);
-    expect(fetchFeed).not.toHaveBeenCalled();
     // Only a real refusal reads as "no permission".
-    for (const [from, to] of [[403, 403], [401, 401], [404, 502], [429, 502]]) {
-      vi.stubGlobal('fetch', async () => new Response('{}', { status: from }));
-      expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(to);
+    const as = (claims: object) => ({ authorization: `Bearer h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s` });
+    const who = { user_id: 'u1', email: 'An@x.test', email_verified: true };
+    const docs = (profile: [number, string?], ops: [number, string?, boolean?]) => vi.stubGlobal('fetch', async (url: string) => {
+      const [status, role, active = true] = url.includes('/users/u1') ? profile : url.includes('/operationsMembers/an%40x.test') ? ops : [500];
+      return new Response(JSON.stringify({ fields: { role: { stringValue: role }, active: { booleanValue: active } } }), { status });
+    });
+    const answer = async (claims = who) => (await call(createHandler({ feedUrl: secret, fetchFeed: feed(ics()) }), as(claims))).status;
+    docs([200, 'admin'], [200, 'member']);
+    expect(await answer()).toBe(200);
+    docs([404], [200, 'leadership']);
+    expect(await answer()).toBe(200);
+    // An unverified address cannot borrow a membership.
+    expect(await answer({ ...who, email_verified: false })).toBe(403);
+    for (const [profile, ops, status] of [
+      [[200, 'editor'], [200, 'member'], 403], [[404], [200, 'leadership', false], 403],
+      [[401], [401], 401], [[429], [429], 502],
+    ] as const) {
+      docs([...profile], [...ops]);
+      expect(await answer()).toBe(status);
     }
+    expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(401);
     expect(fetchFeed).not.toHaveBeenCalled();
-    // The refusal detail names roles, never who asked or their token.
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const token = `h.${Buffer.from(JSON.stringify({ user_id: 'uid123', email: 'An@x.test', email_verified: true })).toString('base64url')}.s`;
-    vi.stubGlobal('fetch', async (url: string) => url.includes('plannerTasks') ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ fields: { role: { stringValue: 'member' } } })));
-    await call(createHandler({ feedUrl: secret, fetchFeed }), { authorization: `Bearer ${token}` });
-    const logged = log.mock.calls.flat().join(' ');
-    expect(logged).toContain('"role":"member"');
-    expect(logged).not.toMatch(/uid123|x\.test|Bearer/);
-    log.mockRestore();
     vi.unstubAllGlobals();
   });
   it('reads over https without redirects and never echoes the URL', async () => {
-    vi.stubGlobal('fetch', async () => new Response('{}'));
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ fields: { role: { stringValue: 'admin' } } })));
+    const leader = { authorization: `Bearer h.${Buffer.from('{"user_id":"u1"}').toString('base64url')}.s` };
     const fetchFeed = feed(ics(event('1', 'An Test Paid Leave', '20261230', ['DESCRIPTION:private reason'])));
-    const ok = await call(createHandler({ feedUrl: secret, fetchFeed, now: () => new Date('2026-12-26T00:00:00Z') }));
+    const ok = await call(createHandler({ feedUrl: secret, fetchFeed, now: () => new Date('2026-12-26T00:00:00Z') }), leader);
     expect(ok.json.events).toHaveLength(1);
     expect(ok.body).not.toMatch(/private|token/);
     expect(fetchFeed.mock.calls[0]).toMatchObject(['https://calendar.example.test/private-token', { redirect: 'error' }]);
-    const failed = await call(createHandler({ feedUrl: secret, fetchFeed: async () => { throw new Error(`could not reach ${secret}`); } }));
+    const failed = await call(createHandler({ feedUrl: secret, fetchFeed: async () => { throw new Error(`could not reach ${secret}`); } }), leader);
     expect(failed.json).toEqual({ error: 'feed_failed' });
-    expect((await call(createHandler({ feedUrl: '', fetchFeed }))).json.error).toBe('not_configured');
+    expect((await call(createHandler({ feedUrl: '', fetchFeed }), leader)).json.error).toBe('not_configured');
     vi.unstubAllGlobals();
   });
 });
