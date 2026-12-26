@@ -20,7 +20,8 @@ export const parseSummary = (summary) => {
   const text = String(summary ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const halves = new Set((text.match(HALF) ?? []).map((h) => h.toLowerCase()));
   const half = halves.size === 1 ? [...halves][0] : '';
-  const rest = text.replace(HALF, ' ');
+  // Spock ends titles with "- All day" or "- AM only"; neither is part of the name.
+  const rest = text.replace(/\ball[\s-]?day\b/i, ' ').replace(/\b(AM|PM)\s+only\b/i, '$1').replace(HALF, ' ');
   const hit = TYPES.find(([, re]) => re.test(rest));
   // Unfamiliar type: the name can't be told apart from it, so keep the text for review.
   if (!hit) return { name: '', type: '', label: tidy(rest).slice(0, 80), half };
