@@ -153,6 +153,12 @@ describe('server route', () => {
     expect((await call(createHandler({ feedUrl: secret, fetchFeed }), {})).status).toBe(401);
     expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(403);
     expect(fetchFeed).not.toHaveBeenCalled();
+    // Only a real refusal reads as "no permission".
+    for (const [from, to] of [[403, 403], [401, 401], [404, 502], [429, 502]]) {
+      vi.stubGlobal('fetch', async () => new Response('{}', { status: from }));
+      expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(to);
+    }
+    expect(fetchFeed).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
   it('reads over https without redirects and never echoes the URL', async () => {

@@ -51,7 +51,14 @@ export const createHandler = ({ feedUrl, firestore = FIRESTORE, fetchFeed = fetc
     // Firestore verifies the token and applies firestore.rules: only leadership
     // and admins may list planner tasks. Anything but 200 is refused.
     const check = await fetch(`${firestore}/plannerTasks?pageSize=1&mask.fieldPaths=id`, { headers: { Authorization: authorization } });
-    if (!check.ok) return send(403, { error: 'forbidden' });
+    if (!check.ok) {
+      // Only Firestore's code and reason are logged, never the token.
+      const reason = (await check.json().catch(() => null))?.error?.message;
+      console.log('spock access check', check.status, reason ?? '');
+      if (check.status === 401) return send(401, { error: 'unauthorized' });
+      if (check.status === 403) return send(403, { error: 'forbidden' });
+      return send(502, { error: 'auth_unavailable' });
+    }
   } catch {
     return send(502, { error: 'auth_unavailable' });
   }
