@@ -519,7 +519,7 @@ export const auSignature = (email: string) => email.split('@')[0].toLowerCase().
 export function buildAuFilename(i: AuInput): { name: string | null; errors: string[] } {
   const sig = i.signature, errors: string[] = [];
   if (!PRODUCT.test(i.product)) errors.push('Product must look like Ep31, Ep5-ExA1, SnA1 or Ep1-z (Sn needs a Kind letter; no leading zeros).');
-  if (!/^[A-Z]{4}$/.test(i.story)) errors.push('Story code must be 4 capital letters.');
+  if (!/^[A-Z]{4}$/.test(i.story)) errors.push('Title code must be 4 capital letters.');
   if (i.lang && !/^[a-z]{2}(-[A-Z]{2}|-\d{3})?$/.test(i.lang)) errors.push('Language must be lowercase like en or es-MX.');
   if (i.stem && !(STEMS as readonly string[]).includes(i.stem)) errors.push('Stem must be DX, MX, FX or ME.');
   if (!i.stem && !/^[1-9]\d*$/.test(i.version)) errors.push('Version is a whole number without leading zeros, for example 6.');

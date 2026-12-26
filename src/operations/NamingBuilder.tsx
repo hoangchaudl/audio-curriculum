@@ -39,7 +39,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
     {!title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}{!catalog && live.problem && <span className="block font-mono text-xs mt-1">{live.problem}</span>}</Banner> : <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
         {([
-          [t("Product"), p.order ? product : '', false], [t("Story"), title.code, false], [t("Language"), lang, !audible],
+          [t("Product"), p.order ? product : '', false], [t("Title"), title.code, false], [t("Language"), lang, !audible],
           ...(stem ? [[t("Stem"), stem, false]] : [['AU', 'AU', false], ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true]]),
           [t("Signature"), signature, false],
         ] as [string, string, boolean][]).map(([label, value, optional], i) => <React.Fragment key={i}>
@@ -56,7 +56,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
           <label className={lbl}>{t("Episode")}<input type="number" min={1} disabled={p.type !== 'Ex'} className={`${input} mt-1`} value={p.type === 'Ex' ? p.episode : ''} onChange={e => setProd({ episode: e.target.value })} /></label>
           <label className={lbl}>{t("Kind")}<select className={`${input} mt-1`} value={p.kind} onChange={e => setProd({ kind: e.target.value })}>
             {p.type !== 'Sn' && <option value="">—</option>}{UPPER.map(c => <option key={c}>{c}</option>)}</select></label>
-          <label className={lbl}>{t("Order")}<input type="number" min={1} className={`${input} mt-1`} value={p.order} onChange={e => setProd({ order: e.target.value })} /></label>
+          <label className={lbl}>{t("Number")}<input type="number" min={1} className={`${input} mt-1`} value={p.order} onChange={e => setProd({ order: e.target.value })} /></label>
           <label className={lbl}>{t("Variant")}<select className={`${input} mt-1`} value={p.variant} onChange={e => setProd({ variant: e.target.value })}>
             <option value="">—</option>{LOWER.map(c => <option key={c}>{c}</option>)}</select></label>
         </div>
@@ -69,7 +69,7 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
         {stem && <p className="text-sm text-gray-600">{t("Stems are exported once the episode is final: no AU, MIX or version. Re-exporting overwrites the same name.")}</p>}
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
-        <label className={lbl}>{t("Story")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
+        <label className={lbl}>{t("Title")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
           {titles.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name} ({c.partner})</option>)}</select></label>
         <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={lang} onChange={e => set({ lang: e.target.value })}>
           {!audible && <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>}{langs.map(l => <option key={l}>{l}</option>)}</select></label>
