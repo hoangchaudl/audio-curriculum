@@ -30,7 +30,7 @@ describe('workshops', () => {
   });
   it('embeds only approved hosts and retains a YouTube fallback link', () => {
     const workshop: OpsContent = { ...title, type: 'workshop', links: [{ label: 'Recording', url: 'https://youtu.be/dQw4w9WgXcQ' }, { label: 'Other', url: 'https://evil.example/video' }] };
-    const html = renderToStaticMarkup(<DetailPage id="title" uid="member" access="member" content={content([workshop])} />);
+    const html = renderToStaticMarkup(<DetailPage type="workshop" id="title" uid="member" access="member" content={content([workshop])} />);
     expect(html).toContain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
     expect(html.match(/<iframe/g)).toHaveLength(1);
     expect(html).toContain('Watch on YouTube');

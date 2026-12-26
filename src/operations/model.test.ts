@@ -3,7 +3,7 @@ import { catalogTitle } from './titleCatalog';
 import { buildAuFilename, productOf } from './model';
 import {
   canEvaluate, canGiveProducerFeedback, effectiveBaseline, effectiveHandoff, effectiveMastery, effectiveReliability, levelFromSamples, producerEntryValid, sampleStats,
-  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, draftFields, draftOf, matchesFilters,
+  Draft, EvalTier, MasteryId, OpsContent, canEdit, canSeeLeadership, checklistKey, findItem, itemKey, slugOf, draftFields, draftOf, matchesFilters,
   miroEmbedUrl, sheetsEmbedUrl, opsAccessFor, parseLinks, parseRoute, suggestedLevel, validateDraft,
 } from './model';
 
@@ -249,5 +249,25 @@ describe('product builder', () => {
     expect(productOf({ ...base, type: 'Ex', episode: '5', kind: 'A', order: '1' })).toBe('Ep5-ExA1');
     expect(productOf({ ...base, type: 'Sn', kind: 'B', order: '1', variant: 'b' })).toBe('SnB1-b');
     expect(productOf({ ...base, variant: 'z' })).toBe('Ep36-z');
+  });
+});
+
+describe('readable item addresses', () => {
+  const item = (id: string, title: string, revisionOf?: string) => ({ id, title, revisionOf, type: 'checklist' }) as never;
+
+  it('shortens titles, including Vietnamese ones', () => {
+    expect(slugOf('Pro Tools Session Handoff Checklist')).toBe('pro-tools-session-handoff');
+    expect(slugOf('[Audio] Đặt tên & Bàn giao')).toBe('dat-ten-ban-giao');
+  });
+
+  it('resolves slugs and old ids, keeping the id for revisions and duplicates', () => {
+    const live = item('a1', 'Final Mix QC'), draft = item('a2', 'Final Mix QC', 'a1');
+    const items = [live, draft];
+    expect(itemKey(live, items)).toBe('final-mix-qc');
+    expect(itemKey(draft, items)).toBe('a2');
+    expect(findItem(items, 'checklist', 'final-mix-qc')).toBe(live);
+    expect(findItem(items, 'checklist', 'a2')).toBe(draft);
+    expect(findItem(items, 'sop', 'final-mix-qc')).toBeUndefined();
+    expect(itemKey(live, [live, item('b', 'Final mix QC')])).toBe('a1');
   });
 });

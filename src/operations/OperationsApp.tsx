@@ -402,7 +402,7 @@ export const OperationsApp: React.FC = () => {
       return <EditorPage key={route.page === 'edit' ? route.id : `new-${route.type}`} route={route} uid={uid!} access={access} content={content} />;
     }
     if (route.page === 'list') return <ListPage key={route.type} type={route.type} uid={uid!} access={access} content={content} />;
-    if (route.page === 'detail') return <DetailPage key={route.id} id={route.id} uid={uid!} access={access} content={content} />;
+    if (route.page === 'detail') return <DetailPage key={route.id} type={route.type} id={route.id} uid={uid!} access={access} content={content} />;
     return <HomePage access={access} content={content} name={session.name} />;
   })();
 
