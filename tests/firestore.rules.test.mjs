@@ -22,7 +22,7 @@ const seed = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()))
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-audio-curriculum',
-    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 },
+    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
   });
 });
 after(() => env.cleanup());

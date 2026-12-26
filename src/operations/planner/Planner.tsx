@@ -10,11 +10,12 @@ import { Banner } from '../pages';
 import { Undo, commit, undoWrites, useBoard } from './data';
 import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
-  creativeOf, dayId, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mixOf, mondayOf, pendingChanges,
+  TimeLog, creativeOf, dayId, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mixOf, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
 } from './model';
 import { reconcile } from './imports';
 import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog } from './dialogs';
+import { LogDialog, LogSummary } from './TimeLogs';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
 
@@ -22,7 +23,7 @@ type Open =
   | { kind: 'allocate'; taskId: string; memberId?: string; date?: string; bookingId?: string }
   | { kind: 'task'; taskId?: string }
   | { kind: 'person'; memberId: string }
-  | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' };
+  | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' };
 
 const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
 const STAGE_COLOR: Record<string, string> = {
@@ -44,7 +45,7 @@ export const PlannerPage: React.FC<{ uid: string; email: string; access: OpsAcce
   if (!data.loaded) return <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>;
   return planner
     ? <PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} />
-    : <MySchedule bookings={data.board.bookings} />;
+    : <MySchedule bookings={data.board.bookings} logs={data.logs} email={email} />;
 };
 
 const useWeek = () => {
@@ -64,9 +65,16 @@ const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
   );
 };
 
-export const MySchedule: React.FC<{ bookings: Booking[] }> = ({ bookings }) => {
+export const MySchedule: React.FC<{ bookings: Booking[]; logs: TimeLog[]; email: string }> = ({ bookings, logs, email }) => {
   const t = useT();
   const week = useWeek();
+  const [logging, setLogging] = useState<{ booking?: Booking; log?: TimeLog } | null>(null);
+  // Sessions worked this week or on this week's bookings, so every one stays editable,
+  // including work done ahead of the booked day or on a booking since moved.
+  const inWeek = (date: string) => date >= week.monday && date <= addDays(week.monday, 6);
+  const shownIds = new Set(bookings.filter(b => inWeek(b.date)).map(b => b.id));
+  const weekLogs = logs.filter(l => inWeek(l.workDate) || shownIds.has(l.bookingId))
+    .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.title.localeCompare(b.title));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => !isWeekend(d) || bookings.some(b => b.date === d));
   return (
     <div className="space-y-4">
@@ -82,23 +90,44 @@ export const MySchedule: React.FC<{ bookings: Booking[] }> = ({ bookings }) => {
             <h2 className="text-sm font-bold text-gray-800">{shortDay(date)}</h2>
             {mine.length === 0 ? <p className="text-sm text-gray-500 mt-1">{t('Nothing confirmed.')}</p> : (
               <ul className="mt-2 space-y-1.5">
-                {mine.map(b => (
-                  <li key={b.id} className={`rounded-xl border px-3 py-2 text-sm ${STAGE_COLOR[b.stage]}`}>
-                    <b>{b.title} {b.label}</b> · {t(STAGE_LABEL[b.stage])} · {hours(b.minutes)} · {t(STATE_LABEL[b.state])}
-                  </li>
-                ))}
+                {mine.map(b => {
+                  const logged = loggedMinutes(logs.filter(l => l.bookingId === b.id));
+                  return (
+                    <li key={b.id} className={`rounded-xl border px-3 py-2 text-sm flex flex-wrap items-center gap-2 ${STAGE_COLOR[b.stage]}`}>
+                      <span className="mr-auto">
+                        <b>{b.title} {b.label}</b> · {t(STAGE_LABEL[b.stage])} · {hours(b.minutes)} · {t(STATE_LABEL[b.state])}
+                        <span className="block text-xs">{logged === null ? t('Not logged') : t('Logged {hours}', { hours: hours(logged) })}</span>
+                      </span>
+                      {b.visible && <button onClick={() => setLogging({ booking: b })} className={secondaryBtn}>{t('Log time')}</button>}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
         );
       })}
+      {weekLogs.length > 0 && (
+        <section className={card}>
+          <h2 className="text-sm font-bold text-gray-800">{t('My logged time')}</h2>
+          <ul className="mt-2 space-y-1.5">
+            {weekLogs.map(l => (
+              <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+                <span className="mr-auto">{shortDay(l.workDate)} · <b>{l.title} {l.label}</b> · {t(STAGE_LABEL[l.stage])} · {hours(l.minutes)} · {t(l.type === 'revision' ? 'Revision' : 'Production')}</span>
+                <button onClick={() => setLogging({ log: l })} className="font-semibold underline">{t('Edit')}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {logging && <LogDialog {...logging} email={email} onClose={() => setLogging(null)} />}
     </div>
   );
 };
 
 type BoardProps = ReturnType<typeof useBoard> & { uid: string; email: string; titles: OpsContent[] };
 
-export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, titles }) => {
+export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, email, titles }) => {
   const t = useT();
   const { language } = useLanguage();
   const week = useWeek();
@@ -165,6 +194,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
           <p className="text-sm text-gray-600">{t('Try out the schedule here. Official production bookings are made on the Production Tracker.')}</p>
         </div>
         <button onClick={doUndo} disabled={!undo.length || busy} className={`${secondaryBtn} disabled:opacity-50`}><Undo2 className="w-4 h-4 inline mr-1" />{t('Undo')}</button>
+        <button onClick={() => setOpen({ kind: 'logs' })} className={secondaryBtn}>{t('Time logged')}</button>
         <button onClick={() => setOpen({ kind: 'deadlines' })} className={secondaryBtn}>{t('Import deadlines')}</button>
         <button onClick={() => setOpen({ kind: 'snapshot' })} className={secondaryBtn}>{t('Import Tracker snapshot')}</button>
         <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review changes')} ({pending + queue + conflicts.length})</button>
@@ -289,7 +319,9 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
         onClose={() => { setOpen(null); setSelected(''); setError(''); }} />}
       {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
-      {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }}
+        onReview={() => { setOpen({ kind: 'review' }); setError(''); }} onSnapshot={() => { setOpen({ kind: 'snapshot' }); setError(''); }} />}
+      {open?.kind === 'logs' && <LogSummary board={board} logs={logs} onClose={() => setOpen(null)} />}
       {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'review' && <ReviewDialog board={board} latest={latest} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
     </div>
@@ -312,6 +344,7 @@ const TaskCard: React.FC<{
         <span className="block font-bold text-sm">{task.title} {task.label}</span>
         <span className="block">{t(STAGE_LABEL[task.stage])} · {t('{left} of {total} left', { left: hours(remaining(board, task)), total: hours(task.estimatedMinutes) })}</span>
         <span className="block">{due ? t('Due {date}', { date: shortDay(due) }) : t('No due date')}</span>
+        {task.actualMinutes !== null && <span className="block">{t('Logged {hours}', { hours: hours(task.actualMinutes) })}</span>}
         {creative && <span className="block">{t(handoffReady(board, task) ? 'Ready: handoff confirmed' : 'Waiting for Creative handoff')}</span>}
         {warnings.map(w => <span key={w} className="block text-ember font-semibold">⚠ {t(w)}</span>)}
       </button>
