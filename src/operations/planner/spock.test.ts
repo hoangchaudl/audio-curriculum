@@ -159,6 +159,15 @@ describe('server route', () => {
       expect((await call(createHandler({ feedUrl: secret, fetchFeed }))).status).toBe(to);
     }
     expect(fetchFeed).not.toHaveBeenCalled();
+    // The refusal detail names roles, never who asked or their token.
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const token = `h.${Buffer.from(JSON.stringify({ user_id: 'uid123', email: 'An@x.test', email_verified: true })).toString('base64url')}.s`;
+    vi.stubGlobal('fetch', async (url: string) => url.includes('plannerTasks') ? new Response('{}', { status: 403 }) : new Response(JSON.stringify({ fields: { role: { stringValue: 'member' } } })));
+    await call(createHandler({ feedUrl: secret, fetchFeed }), { authorization: `Bearer ${token}` });
+    const logged = log.mock.calls.flat().join(' ');
+    expect(logged).toContain('"role":"member"');
+    expect(logged).not.toMatch(/uid123|x\.test|Bearer/);
+    log.mockRestore();
     vi.unstubAllGlobals();
   });
   it('reads over https without redirects and never echoes the URL', async () => {

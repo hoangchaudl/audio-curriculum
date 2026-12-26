@@ -37,6 +37,26 @@ export const readFeed = async ({ feedUrl, fetchFeed = fetch, now = () => new Dat
   }
 };
 
+// shortcut: temporary, for the production 403; remove once its cause is known.
+// Logs what the rules look at (verified email, roles), never the token, email or uid.
+const explainRefusal = async (firestore, authorization) => {
+  try {
+    const claims = JSON.parse(Buffer.from(authorization.split('.')[1], 'base64url').toString('utf8'));
+    const read = async path => {
+      const res = await fetch(`${firestore}/${path}`, { headers: { Authorization: authorization } });
+      const fields = res.ok ? (await res.json()).fields : undefined;
+      return { status: res.status, role: fields?.role?.stringValue, active: fields?.active?.booleanValue };
+    };
+    console.log('spock access detail', JSON.stringify({
+      project: claims.aud, verified: claims.email_verified, provider: claims.firebase?.sign_in_provider,
+      profile: await read(`users/${encodeURIComponent(claims.user_id)}`),
+      ops: await read(`operationsMembers/${encodeURIComponent(String(claims.email).toLowerCase())}`),
+    }));
+  } catch {
+    console.log('spock access detail unavailable');
+  }
+};
+
 export const createHandler = ({ feedUrl, firestore = FIRESTORE, fetchFeed = fetch, now = () => new Date() }) => async (req, res) => {
   const send = (status, body) => {
     res.statusCode = status;
@@ -56,7 +76,10 @@ export const createHandler = ({ feedUrl, firestore = FIRESTORE, fetchFeed = fetc
       const reason = (await check.json().catch(() => null))?.error?.message;
       console.log('spock access check', check.status, reason ?? '');
       if (check.status === 401) return send(401, { error: 'unauthorized' });
-      if (check.status === 403) return send(403, { error: 'forbidden' });
+      if (check.status === 403) {
+        await explainRefusal(firestore, authorization);
+        return send(403, { error: 'forbidden' });
+      }
       return send(502, { error: 'auth_unavailable' });
     }
   } catch {
