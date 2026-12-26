@@ -13,7 +13,9 @@ import {
   creativeOf, dayId, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mixOf, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
 } from './model';
+import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
+import { useLibrary } from './libraryData';
 import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog } from './dialogs';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
@@ -105,6 +107,10 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
   const [filters, setFilters] = useState({ person: '', q: '', stage: '', state: '', source: '' });
   const [weekend, setWeekend] = useState(false);
   const [selected, setSelected] = useState('');
+  const [hidePanel, setHidePanel] = useState(false);
+  const history = useLibrary(true);
+  const { library } = history;
+  const task = board.tasks.find(x => x.id === selected);
   const [open, setOpen] = useState<Open | null>(null);
   const [undo, setUndo] = useState<Undo[]>([]);
   const [error, setError] = useState('');
@@ -164,6 +170,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
           <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t('Resource Planner')}</h1>
           <p className="text-sm text-gray-600">{t('Try out the schedule here. Official production bookings are made on the Production Tracker.')}</p>
         </div>
+        <a href="#/library" className={secondaryBtn}>{t('Title Library')}</a>
         <button onClick={doUndo} disabled={!undo.length || busy} className={`${secondaryBtn} disabled:opacity-50`}><Undo2 className="w-4 h-4 inline mr-1" />{t('Undo')}</button>
         <button onClick={() => setOpen({ kind: 'deadlines' })} className={secondaryBtn}>{t('Import deadlines')}</button>
         <button onClick={() => setOpen({ kind: 'snapshot' })} className={secondaryBtn}>{t('Import Tracker snapshot')}</button>
@@ -200,7 +207,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
         {t('Mix/Master this week: {booked} booked · {unbooked} still unbooked and due by Sunday', { booked: hours(demand.booked), unbooked: hours(demand.unbooked) })}
       </p>
 
-      <div className="grid gap-4 xl:grid-cols-[250px_minmax(0,1fr)] items-start">
+      {task && hidePanel && <button className={secondaryBtn} onClick={() => setHidePanel(false)}>{t('Experience for {name}', { name: `${task.title} ${task.label}` })}</button>}
+      <div className={`grid gap-4 items-start ${task && !hidePanel ? 'xl:grid-cols-[250px_minmax(0,1fr)_300px]' : 'xl:grid-cols-[250px_minmax(0,1fr)]'}`}>
         <aside className={`${card} !p-3 space-y-3 max-h-[45vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Backlog')}>
           <p className="text-xs text-gray-500">{selected ? t('Now choose a day in the calendar.') : t('Drag a task onto a day, or select it and then choose a day.')}</p>
           {GROUPS.map(([group, label]) => {
@@ -219,7 +227,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
           })}
         </aside>
 
-        <div className={`${card} !p-0 overflow-x-auto`}>
+        <div className={`${card} !p-0 overflow-x-auto max-xl:order-last`}>
           <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 190 + days.length * 130 }}>
             <thead>
               <tr>
@@ -283,11 +291,22 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, uid, email, 
           </table>
           {!people.length && <p className="p-4 text-sm text-gray-600">{t('No active members. An Audio Hub admin adds them on the Access page.')}</p>}
         </div>
+        {task && !hidePanel && (
+          <aside className={`${card} !p-3 space-y-2 max-h-[55vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Experience')}>
+            <div className="flex items-center gap-2">
+              <h2 className="font-bold text-sm text-gray-900 mr-auto">{task.title} {task.label}</h2>
+              <button className="text-xs font-semibold underline" onClick={() => setHidePanel(true)}>{t('Hide')}</button>
+            </div>
+            {history.error ? <Banner tone="error">{t(history.error)}</Banner>
+              : !history.loaded ? <p role="status" className="text-xs text-gray-500">{t('Loading…')}</p>
+              : <ExperiencePanel library={library} task={task} people={board.people} onPick={memberId => setOpen({ kind: 'allocate', taskId: task.id, memberId })} />}
+          </aside>
+        )}
       </div>
 
-      {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
+      {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} library={library} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
         onClose={() => { setOpen(null); setSelected(''); setError(''); }} />}
-      {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} library={library} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}

@@ -773,6 +773,59 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ===== Title & Experience Library =====
+    // Production history, private notes and import receipts: leadership and
+    // admins only. Members, editors and producers can read none of it.
+    // The app lists this collection, so reading is granted for any id.
+    match /libraryMeta/{id} {
+      allow read: if isOpsLeader();
+    }
+    match /libraryMeta/rev {
+      allow create: if isOpsLeader() && request.resource.data.keys().hasOnly(['rev']) && request.resource.data.rev == 1;
+      allow update: if isOpsLeader() && request.resource.data.keys().hasOnly(['rev']) &&
+                    request.resource.data.rev == resource.data.rev + 1;
+    }
+    function libraryWrite() {
+      let meta = /databases/$(database)/documents/libraryMeta/rev;
+      return isOpsLeader() && existsAfter(meta) &&
+             getAfter(meta).data.rev == (exists(meta) ? get(meta).data.rev : 0) + 1;
+    }
+    match /libraryMeta/mapping {
+      allow create, update: if libraryWrite() && request.resource.data.keys().hasOnly(['members', 'titles']);
+    }
+    match /libraryTitles/{id} {
+      allow read: if isOpsLeader();
+      allow create, update: if libraryWrite() && libraryTitleValid(id);
+      allow delete: if libraryWrite();
+    }
+    function libraryTitleValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'name', 'aliases', 'genreTags', 'category', 'sources', 'namingCode',
+                               'complexity', 'musicDirection', 'soundDirection', 'references', 'reviewed', 'v']) &&
+             d.id == id && d.name is string && d.name.size() > 0 && d.name.size() <= 200 &&
+             d.aliases is list && d.genreTags is list && d.sources is list && d.references is list &&
+             d.complexity in ['', 'low', 'medium', 'high'] && d.v is int;
+    }
+    match /libraryCredits/{id} {
+      allow read: if isOpsLeader();
+      allow create, update: if libraryWrite() && libraryCreditValid(id);
+      allow delete: if libraryWrite();
+    }
+    function libraryCreditValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'memberId', 'memberName', 'titleId', 'role', 'status', 'formats',
+                               'scope', 'note', 'archived', 'edited', 'src', 'v']) &&
+             d.id == id && d.memberId is string && d.titleId is string &&
+             d.role in ['creative', 'sfx_support', 'mix', ''] && d.status in ['done', 'in_progress', ''] &&
+             d.formats is list && d.formats.hasOnly(['episode', 'trailer', 'pilot', 'sfx']) &&
+             d.note is string && d.note.size() <= 2000 && d.archived is bool && d.v is int;
+    }
+    match /libraryImports/{id} {
+      allow read: if isOpsLeader();
+      allow create, update: if libraryWrite() && request.resource.data.keys().hasOnly(['id', 'at', 'by', 'counts', 'changes', 'undone']);
+      allow delete: if false;
+    }
+
     // Deny everything else by default (no catch-all open rule).
   }
 }

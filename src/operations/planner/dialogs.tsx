@@ -14,13 +14,15 @@ import {
   guessMapping, keepTracker, parseTable, readDeadlines, readSnapshot, reconcile,
 } from './imports';
 import type { Run } from './Planner';
+import { ExperiencePanel } from './Experience';
+import { Library, findTitle } from './library';
 
 // The team's Production Tracker: official bookings are made there, by hand for now.
 export const TRACKER_URL = 'https://tracker-dashboard-opal.vercel.app/operations#cal-dept';
 
 interface Common { board: Board; run: Run; busy: boolean; error: string; onClose: () => void }
 
-const Dialog: React.FC<{ title: string; onClose: () => void; error: string; wide?: boolean; children: React.ReactNode }> = ({ title, onClose, error, wide, children }) => {
+export const Dialog: React.FC<{ title: string; onClose: () => void; error: string; wide?: boolean; children: React.ReactNode }> = ({ title, onClose, error, wide, children }) => {
   const t = useT();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
@@ -37,7 +39,7 @@ const Dialog: React.FC<{ title: string; onClose: () => void; error: string; wide
   );
 };
 
-const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+export const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <label className="block text-xs font-bold text-gray-600 space-y-1"><span className="block">{label}</span>{children}</label>
 );
 const Lines: React.FC<{ items: string[]; tone: string }> = ({ items, tone }) => {
@@ -45,8 +47,8 @@ const Lines: React.FC<{ items: string[]; tone: string }> = ({ items, tone }) => 
   return items.length ? <ul className={`text-xs font-semibold ${tone}`}>{items.map(x => <li key={x}>⚠ {t(x)}</li>)}</ul> : null;
 };
 
-export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: string; date?: string; bookingId?: string; defaultDate: string }> = (
-  { board, run, busy, error, onClose, taskId, memberId, date, bookingId, defaultDate },
+export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: string; date?: string; bookingId?: string; defaultDate: string; library: Library }> = (
+  { board, run, busy, error, onClose, taskId, memberId, date, bookingId, defaultDate, library },
 ) => {
   const t = useT();
   const task = board.tasks.find(x => x.id === taskId);
@@ -106,6 +108,12 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
           </>}
         </form>
       )}
+      {task && !old?.removal && !old?.locked && (
+        <details className="border-t pt-3">
+          <summary className="cursor-pointer text-sm font-bold">{t('Experience')}</summary>
+          <div className="mt-2"><ExperiencePanel library={library} task={task} people={board.people} onPick={setWho} /></div>
+        </details>
+      )}
       {old && !old.removal && (
         <div className="flex gap-2 border-t pt-3">
           {!old.locked && <button disabled={busy} className={secondaryBtn} onClick={() => done(run('Lock booking', b => setLocked(b, old.id, true)))}>{t('Lock')}</button>}
@@ -116,7 +124,7 @@ export const AllocateDialog: React.FC<Common & { taskId: string; memberId?: stri
   );
 };
 
-export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titles: OpsContent[] }> = ({ board, run, busy, error, onClose, task, titles }) => {
+export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titles: OpsContent[]; library: Library }> = ({ board, run, busy, error, onClose, task, titles, library }) => {
   const t = useT();
   const [f, setF] = useState({
     title: task?.title ?? '', kind: (task?.kind ?? 'trailer') as Kind, label: task?.label ?? '', stage: (task?.stage ?? 'creative') as Stage,
@@ -135,8 +143,10 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
         dueReason: overridden ? f.dueReason.trim() : '', assetsReady: f.assetsReady, scope: f.scope,
       })], f.dueReason)
       : await run('New task', b => {
+        // A library title brings its stable id, canonical name and genres with it.
+        const known = findTitle(library.titles, { title: f.title });
         const n: NewTask = {
-          title: f.title, kind: f.kind, label: f.label, stage: f.stage, estimatedMinutes: minutes,
+          title: known?.name ?? f.title, titleId: known?.id, genreTags: known?.genreTags, kind: f.kind, label: f.label, stage: f.stage, estimatedMinutes: minutes,
           due: f.due, scope: f.stage === 'internal' ? 'internal' : f.scope,
         };
         return addTasks(b, [n], f.stage === 'creative' && f.mix ? Math.round(Number(f.mixHours) * 60) : 0);
@@ -154,7 +164,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
         {!task && <>
           <Field label={t('Title or work name')}>
             <input required maxLength={200} list="planner-titles" value={f.title} onChange={e => set({ title: e.target.value })} className={input} />
-            <datalist id="planner-titles">{titles.map(c => <option key={c.id} value={c.title} />)}</datalist>
+            <datalist id="planner-titles">{[...new Set([...titles.map(c => c.title), ...library.titles.map(x => x.name)])].map(x => <option key={x} value={x} />)}</datalist>
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label={t('Deliverable')}><select value={f.kind} onChange={e => set({ kind: e.target.value as Kind })} className={input}>{KINDS.map(k => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}</select></Field>

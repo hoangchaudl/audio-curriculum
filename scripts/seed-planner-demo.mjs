@@ -5,7 +5,9 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
 
 const PROJECT = 'demo-audio-curriculum';
-const AUTH = 'http://127.0.0.1:9099';
+// `firebase emulators:exec` sets these; the defaults match firebase.json.
+const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099'}`;
+const FIRESTORE_PORT = Number(process.env.FIRESTORE_EMULATOR_HOST?.split(':').pop() || 8080);
 const PASSWORD = 'preview-only-123'; // emulator accounts only
 
 const people = [
@@ -13,6 +15,7 @@ const people = [
   ['an', 'Demo An', 'member', 'sound_designer'],
   ['binh', 'Demo Bình', 'member', 'sound_designer'],
   ['cuong', 'Demo Cường', 'member', 'sound_designer'],
+  ['dung', 'Demo Dũng', 'member', 'sound_designer'],
   ['eng.one', 'Demo Engineer Một', 'member', 'audio_engineer'],
   ['eng.two', 'Demo Engineer Hai', 'member', 'audio_engineer'],
 ];
@@ -33,7 +36,7 @@ for (const [id] of people) {
 
 const env = await initializeTestEnvironment({
   projectId: PROJECT,
-  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 },
+  firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: FIRESTORE_PORT },
 });
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
