@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useList } from './data';
-import { Change, Credit, LibWrite, Library, LibraryTitle, Mapping, emptyMapping, undoChanges } from './library';
+import { Change, Credit, LibWrite, Library, LibraryTitle, Mapping, Suggestion, emptyMapping, undoChanges } from './library';
 import { PlanError } from './model';
 
 export interface Receipt {
@@ -70,6 +70,15 @@ export const saveDoc = <T extends { id: string; v: number }>(col: 'libraryTitles
     const current = (col === 'libraryTitles' ? library.titles : library.credits).find(x => x.id === data.id);
     if ((current?.v ?? 0) !== loadedV) throw new PlanError(CHANGED);
     return { writes: [{ col, id: data.id, data: { ...data, v: loadedV + 1 } }] };
+  });
+
+// A suggestion from the planner, with the title it needs if the library has none yet. Skipping stores it archived.
+export const saveSuggestion = ({ credit, loadedV, newTitle }: Suggestion, skip: boolean) =>
+  commitLibrary(({ library }) => {
+    if ((library.credits.find(c => c.id === credit.id)?.v ?? 0) !== loadedV) throw new PlanError(CHANGED);
+    const writes: LibWrite[] = [{ col: 'libraryCredits', id: credit.id, data: { ...credit, archived: skip, v: loadedV + 1 } }];
+    if (newTitle && !library.titles.some(t => t.id === newTitle.id)) writes.push({ col: 'libraryTitles', id: newTitle.id, data: newTitle });
+    return { writes };
   });
 
 export const applyImport = (uid: string, build: (library: Library) => Change[], counts: Record<string, number>) => {
