@@ -314,7 +314,7 @@ export const RESOURCE_KINDS = ['Session templates', 'Reference', 'Shared folders
 
 export const SECTIONS: Record<ContentType, { path: string; label: string; singular: string; blurb: string }> = {
   sop: { path: 'sops', label: 'SOPs & Standards', singular: 'SOP', blurb: 'Standard operating procedures and quality standards.' },
-  checklist: { path: 'checklists', label: 'Handoff & Delivery', singular: 'Checklist', blurb: 'Checklist templates for handoffs and deliveries.' },
+  checklist: { path: 'checklists', label: 'Handoff & QC', singular: 'Checklist', blurb: 'Checklist templates for handoffs and deliveries.' },
   schedule: { path: 'schedule', label: 'Schedule', singular: 'Schedule Link', blurb: 'Links to the production schedules the team already uses.' },
   workshop: { path: 'workshops', label: 'Workshops', singular: 'Workshop', blurb: 'Team workshops with embedded YouTube videos.' },
   naming: { path: 'titles', label: 'Title Assignments', singular: 'Title Assignment', blurb: 'Assign titles and configure filename patterns for the Naming Builder.' },
@@ -478,8 +478,12 @@ export const itemKey = (c: OpsContent, items: OpsContent[]) => {
 export const findItem = (items: OpsContent[], type: ContentType, key: string) =>
   items.find(x => x.id === key) ?? items.find(x => x.type === type && itemKey(x, items) === key);
 
-// Hash routes: #/, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/planner.
+// Hash routes: #/, #/handoff/<tab>/<guideline section>, #/sops, #/sops/<id>, #/edit/<id>, #/new/<type>, #/access, #/evaluation, #/planner.
+// A checklist id, 'guidelines' or 'edit'; the page falls back to the first checklist.
+export type HandoffTab = string;
+const GUIDE_SECTIONS = ['return-to-sd', 'return-to-ae', 'general'] as const;
 export type Route =
+  | { page: 'handoff'; tab: HandoffTab; section?: typeof GUIDE_SECTIONS[number] }
   | { page: 'home' } | { page: 'access' } | { page: 'naming' } | { page: 'evaluation' } | { page: 'planner' }
   | { page: 'list'; type: ContentType }
   | { page: 'detail'; type: ContentType; id: string }
@@ -489,6 +493,10 @@ export const parseRoute = (hash: string): Route => {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'naming') return { page: 'naming' };
   if (parts[0] === 'planner') return { page: 'planner' };
+  if (parts[0] === 'handoff') return {
+    page: 'handoff', tab: parts[1] ?? '',
+    section: parts[1] === 'guidelines' ? GUIDE_SECTIONS.find(s => s === parts[2]) : undefined,
+  };
   if (parts[0] === 'access') return { page: 'access' };
   // "producer-feedback" is kept as an alias so an old bookmark still lands somewhere useful.
   if (parts[0] === 'evaluation' || parts[0] === 'producer-feedback') return { page: 'evaluation' };

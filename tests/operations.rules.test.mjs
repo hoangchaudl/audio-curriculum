@@ -417,3 +417,23 @@ describe('operations: producer feedback', () => {
     await assertFails(setDoc(doc(as('producer'), path('producer', 'opsDesigner')), feedback('producer', 'opsDesigner', { light: { B1: 'ok', B3: 'nope' } })));
   });
 });
+
+describe('Handoff & QC content', () => {
+  const save = (uid, rev, extra = {}) => setDoc(doc(as(uid), 'operationsHandoff/content'), { json: '{}', rev, updatedBy: uid, updatedAt: serverTimestamp(), ...extra });
+  it('lets editors and admins save one step at a time and every Hub role read', async () => {
+    await assertSucceeds(save('editor', 1));
+    await assertSucceeds(save('opsAdmin', 2));
+    await assertFails(save('editor', 2)); // stale editor
+    await assertFails(save('editor', 4));
+    for (const uid of ['opsDesigner', 'opsLeader', 'editor']) await assertSucceeds(getDoc(doc(as(uid), 'operationsHandoff/content')));
+  });
+  it('refuses members, outsiders, extra fields, oversized text and deletes', async () => {
+    for (const uid of ['opsDesigner', 'opsLeader', 'revoked', 'trainee']) await assertFails(save(uid, 1));
+    await assertFails(save('editor', 1, { extra: true }));
+    await assertFails(save('editor', 1, { json: 'x'.repeat(200001) }));
+    await assertFails(getDoc(doc(as('trainee'), 'operationsHandoff/content')));
+    await assertFails(setDoc(doc(as('editor'), 'operationsHandoff/other'), { json: '{}', rev: 1, updatedBy: 'editor', updatedAt: serverTimestamp() }));
+    await assertSucceeds(save('editor', 1));
+    await assertFails(deleteDoc(doc(as('opsAdmin'), 'operationsHandoff/content')));
+  });
+});

@@ -6,6 +6,7 @@ import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, SECTIONS, WORKFLOWS,
   byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection,
 } from './model';
+import { useHandoff } from './handoff/store';
 import { CHECKLIST_SEEDS, SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
 
@@ -119,6 +120,7 @@ const Hero: React.FC<{ title: string; body: string; action?: { label: string; hr
 
 export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name?: string }> = ({ access, content, name }) => {
   const t = useT();
+  const handoff = useHandoff();
   const editor = canEdit(access);
   const types = (Object.keys(SECTIONS) as ContentType[]).filter(x => canSeeSection(access, x));
   const published = content.items.filter(c => c.status === 'published' && canSeeSection(access, c.type));
@@ -149,12 +151,15 @@ export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name
           const Icon = SECTION_ICON[type];
           const draftCount = drafts.filter(c => c.type === type).length;
           return (
-            <a key={type} href={`#/${SECTIONS[type].path}`} className="glass rounded-2xl p-4 flex flex-col gap-2 hover:border-brand/30 transition-colors">
+            <a key={type} href={type === 'checklist' ? '#/handoff' : `#/${SECTIONS[type].path}`} className="glass rounded-2xl p-4 flex flex-col gap-2 hover:border-brand/30 transition-colors">
               <span className="w-8 h-8 rounded-xl bg-sky text-navy flex items-center justify-center"><Icon className="w-4 h-4" aria-hidden="true" /></span>
               <span className="font-semibold text-gray-900">{t(SECTIONS[type].label)}</span>
               <span className="text-xs text-gray-600 leading-snug">{t(SECTIONS[type].blurb)}</span>
               <span className="mt-auto pt-1 text-xs text-gray-500">
-                <b className="text-lg font-bold text-gray-900 mr-1">{published.filter(c => c.type === type).length}</b>{t("published")}{draftCount ? ` · ${t(draftCount === 1 ? '{count} draft' : '{count} drafts', { count: draftCount })}` : ''}
+                {type === 'checklist'
+                  /* The card opens Handoff & QC, so it counts what that page holds. */
+                  ? <><b className="text-lg font-bold text-gray-900 mr-1">{Object.keys(handoff.content.checklists).length}</b>{t('checklists')}</>
+                  : <><b className="text-lg font-bold text-gray-900 mr-1">{published.filter(c => c.type === type).length}</b>{t("published")}{draftCount ? ` · ${t(draftCount === 1 ? '{count} draft' : '{count} drafts', { count: draftCount })}` : ''}</>}
               </span>
             </a>
           );
@@ -251,8 +256,9 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
     <div className="space-y-5">
       <header className="flex flex-wrap items-end gap-3">
         <div className="flex-1 min-w-0">
-          <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t(s.label)}</h1>
+          <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t(type === 'checklist' ? 'All checklists' : s.label)}</h1>
           <p className="text-sm text-gray-600">{t(s.blurb)}{type === 'schedule' ? t(' Each one opens in a new tab.') : ''}</p>
+          {type === 'checklist' && <a href="#/handoff" className="text-sm font-semibold text-brand hover:underline">← {t('Handoff & QC')}</a>}
         </div>
         {editor && missingSeeds.length > 0 && <button disabled={importing} onClick={importSeeds} className={secondaryBtn}>{importing ? 'Importing…' : `Import ${missingSeeds.length} starter ${type === 'sop' ? 'SOP' : 'checklist'} drafts`}</button>}
         {editor && <a href={`#/new/${type}`} className={`${primaryBtn} inline-flex items-center gap-1.5`}><Plus className="w-4 h-4" aria-hidden="true" />{t("New ")}{t(s.singular)}</a>}
@@ -404,7 +410,7 @@ export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; 
 
   return (
     <article className="space-y-5">
-      <a href={`#/${s.path}`} className="text-sm font-semibold text-brand">← {t(s.label)}</a>
+      <a href={`#/${s.path}`} className="text-sm font-semibold text-brand">← {t(c.type === 'checklist' ? 'All checklists' : s.label)}</a>
       <header className="space-y-2">
         <h1 className="font-bold text-2xl text-gray-900 tracking-tight text-balance">{c.title}</h1>
         {c.summary && <p className="text-gray-600">{c.summary}</p>}

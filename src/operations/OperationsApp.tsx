@@ -19,6 +19,7 @@ const AccessPage = lazy(() => import('./AccessAdmin').then(m => ({ default: m.Ac
 const EvaluationPage = lazy(() => import('./EvaluationAdmin').then(m => ({ default: m.EvaluationPage })));
 const ProducerFeedbackPage = lazy(() => import('./ProducerFeedback').then(m => ({ default: m.ProducerFeedbackPage })));
 
+const HandoffPage = lazy(() => import('./handoff/Handoff').then(m => ({ default: m.HandoffPage })));
 const PlannerPage = lazy(() => import('./planner/Planner').then(m => ({ default: m.PlannerPage })));
 
 const useRoute = () => {
@@ -236,9 +237,9 @@ const NoAccess: React.FC<{ session: OpsSession }> = ({ session }) => {
 const NAV: { href: string; type?: ContentType; label: string; icon: React.ReactNode; match: (r: Route) => boolean }[] = [
   { href: '#/', label: 'Home', icon: <Home className="w-5 h-5" />, match: r => r.page === 'home' },
   ...(Object.keys(SECTIONS) as ContentType[]).flatMap(type => [{
-    href: `#/${SECTIONS[type].path}`, type, label: SECTIONS[type].label,
+    href: type === 'checklist' ? '#/handoff' : `#/${SECTIONS[type].path}`, type, label: SECTIONS[type].label,
     icon: { sop: <BookOpen className="w-5 h-5" />, checklist: <ClipboardCheck className="w-5 h-5" />, schedule: <CalendarDays className="w-5 h-5" />, resource: <FolderOpen className="w-5 h-5" />, workshop: <Video className="w-5 h-5" />, naming: <FileText className="w-5 h-5" /> }[type],
-    match: (r: Route) => ('type' in r && r.type === type),
+    match: (r: Route) => ('type' in r && r.type === type) || (type === 'checklist' && r.page === 'handoff'),
   }, ...(type === 'naming' ? [{ href: '#/naming', label: 'Naming Builder', icon: <FileText className="w-5 h-5" />, match: (r: Route) => r.page === 'naming' }] : [])]),
 ];
 
@@ -412,6 +413,7 @@ export const OperationsApp: React.FC = () => {
     if (isProducerView(access, effectiveTitle) && !((route.page === 'list' || route.page === 'detail') && route.type === 'sop')) {
       return <ListPage key="sop" type="sop" uid={uid!} access={access} content={content} />;
     }
+    if (route.page === 'handoff') return <HandoffPage uid={uid!} tab={route.tab} section={route.section} editor={editor} />;
     if (route.page === 'planner') return <PlannerPage key={`${uid}-${access}`} uid={uid!} email={session.email} access={access} titles={content.items} />;
     if ((route.page === 'list' || route.page === 'detail') && !canSeeSection(access, route.type)) return <HomePage access={access} content={content} name={session.name} />;
     if (route.page === 'list') return <ListPage key={route.type} type={route.type} uid={uid!} access={access} content={content} />;
