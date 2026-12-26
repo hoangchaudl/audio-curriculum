@@ -28,18 +28,17 @@ export const loadGoogle = () => loading ??= new Promise<void>((resolve, reject) 
   document.head.append(s);
 });
 
-export const connect = async () => {
+// One consent popup for one read-only scope. Also used by the Launch Calendar sync.
+export const googleToken = async (scope: string): Promise<{ token: string; expiresAt: number }> => {
   if (!oauth()) await loadGoogle();
-  await new Promise<void>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const denied = () => reject(new SheetError('Google access was not granted.'));
     oauth().initTokenClient({
       client_id: CLIENT_ID,
-      scope: SCOPE,
+      scope,
       callback: (r: any) => {
-        if (r.error || !r.access_token || !oauth().hasGrantedAllScopes(r, SCOPE)) return denied();
-        token = r.access_token;
-        expiresAt = Date.now() + (Number(r.expires_in) - 60) * 1000;
-        resolve();
+        if (r.error || !r.access_token || !oauth().hasGrantedAllScopes(r, scope)) return denied();
+        resolve({ token: r.access_token, expiresAt: Date.now() + (Number(r.expires_in) - 60) * 1000 });
       },
       error_callback: (e: any) => (e?.type === 'popup_failed_to_open'
         ? reject(new SheetError('The browser blocked the Google window. Allow popups for this site, then try again.'))
@@ -47,6 +46,8 @@ export const connect = async () => {
     }).requestAccessToken();
   });
 };
+
+export const connect = async () => { ({ token, expiresAt } = await googleToken(SCOPE)); };
 
 export const disconnect = () => {
   if (token) oauth()?.revoke(token);
