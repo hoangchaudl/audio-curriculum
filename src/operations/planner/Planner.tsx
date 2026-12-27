@@ -12,6 +12,7 @@ import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
   TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mixOf, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
+  studioClosed, studioDays,
 } from './model';
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
@@ -204,6 +205,11 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const pending = pendingChanges(board).length, queue = trackerQueue(board).length;
   const stale = !latest || Date.now() - Date.parse(latest.dataUpdatedAt || latest.importedAt) > 24 * 3600 * 1000;
 
+  const setStudio = (date: string, closed: boolean) => {
+    const booked = board.bookings.filter(b => b.date === date && !b.removal).length;
+    if (closed && !window.confirm(`${t('Mark {date} as a day off for the whole team?', { date: shortDay(date) })}${booked ? `\n⚠ ${t('{count} bookings are on that day and will show as over capacity.', { count: booked })}` : ''}`)) return;
+    run(closed ? 'Mark studio off' : 'Reopen studio', b => studioDays(b, date, closed).map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })));
+  };
   const drop = (e: React.DragEvent, memberId: string, date: string) => {
     e.preventDefault();
     const [kind, id] = e.dataTransfer.getData('text/plain').split(':');
@@ -323,7 +329,13 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
             <thead>
               <tr>
                 <th scope="col" className="sticky left-0 z-10 w-44 bg-page text-left p-2 border-b border-r">{t('Team')} · {people.length}</th>
-                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}</th>)}
+                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}
+                  {studioClosed(board, d)
+                    ? <span className="block text-[11px]">{t('Studio off')} · <button disabled={busy} onClick={() => setStudio(d, false)} className="underline">{t('Reopen')}</button></span>
+                    : people.length > 0 && board.people.every(x => dayLoad(board, x, d).holiday)
+                      ? <span className="block text-[11px]">{t('Studio off')}</span>
+                      : <button disabled={busy} onClick={() => setStudio(d, true)} className="block text-[11px] font-normal text-gray-500 underline">{t('Mark studio off')}</button>}
+                </th>)}
               </tr>
             </thead>
             <tbody>

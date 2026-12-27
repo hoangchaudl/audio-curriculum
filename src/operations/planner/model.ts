@@ -179,6 +179,18 @@ export const dayLoad = (board: Board, person: Person, date: string, ignore?: str
   return { capacity, booked, free: Math.max(0, capacity - booked), over: Math.max(0, booked - capacity), holiday: closed > 0, status, wfh: !!(day?.wfh || cal?.wfhAm || cal?.wfhPm), pto };
 };
 
+// A studio-wide day off entered by hand, for holidays the team calendar does not carry:
+// working hours 0 for everyone, so it needs no field or rule of its own.
+// shortcut: reopening returns everyone to their usual hours; custom hours for that date are lost.
+export const studioClosed = (board: Board, date: string) =>
+  board.people.length > 0 && board.people.every(p => board.days.find(d => d.id === dayId(p.id, date))?.capacityMinutes === 0);
+export const studioDays = (board: Board, date: string, closed: boolean): Day[] => board.people.map(p => {
+  const id = dayId(p.id, date);
+  // A new record vouches for nothing else about the day.
+  const day = board.days.find(d => d.id === id) ?? { id, memberId: p.id, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false, confirmed: false };
+  return { ...day, capacityMinutes: closed ? 0 : null };
+});
+
 // Which half to print beside a badge: '', 'AM' or 'PM'. A full day or a hand-entered amount has none.
 export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
   const c = calendarOf(day);
