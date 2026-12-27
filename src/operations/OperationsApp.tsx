@@ -7,7 +7,7 @@ import { useApplyTheme, setStoredTheme } from '../theme';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { AuthShell } from '../components/AuthShell';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { ContentType, OpsAccess, Route, HIDDEN_SECTIONS, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeLeadership, canSeeSection, isProducerView, parseRoute } from './model';
+import { ContentType, OpsAccess, Route, HIDDEN_SECTIONS, OPS_TITLE_LABEL, SECTIONS, canEdit, canEvaluate, canGiveProducerFeedback, canSeeLeadership, canSeeSection, isProducerView, parseRoute } from './model';
 import { OpsSession, useOpsContent, useOpsSession } from './data';
 import { NamingBuilder } from './NamingBuilder';
 import { DetailPage, HomePage, ListPage } from './pages';
@@ -320,7 +320,7 @@ const Shell: React.FC<{ session: OpsSession; access: OpsAccess; effectiveTitle: 
             <span className="w-8 h-8 rounded-full bg-brand text-white text-xs font-bold flex items-center justify-center flex-shrink-0" aria-hidden="true">{session.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()}</span>
             <p className="min-w-0 leading-tight">
               <span className="block text-sm font-semibold text-gray-900 truncate">{session.name}</span>
-              <span className="block text-xs text-rail-ink capitalize">{t("Audio Hub ")}{access}{previewAs !== 'admin' ? t(' (preview)') : ''}</span>
+              <span className="block text-xs text-rail-ink capitalize">{session.title && previewAs === 'admin' ? t(OPS_TITLE_LABEL[session.title]) : <>{t("Audio Hub ")}{access}{previewAs !== 'admin' ? t(' (preview)') : ''}</>}</span>
             </p>
           </div>
           {session.access === 'admin' && (
