@@ -208,7 +208,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
         ...(f.category.trim() || task.category !== undefined ? { category: f.category.trim() } : {}),
         etcMinutes: f.etc === '' ? null : Math.round(Number(f.etc) * 4) * 15,
       })], f.dueReason)
-      : await run('New task', b => {
+      : await run('New Task', b => {
         // A library title brings its stable id, canonical name and genres with it.
         const known = findTitle(library.titles, { title: f.title });
         const n: NewTask = {
@@ -225,7 +225,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
   };
   const mixExists = board.tasks.some(x => x.stage === 'mix' && x.deliverableId === deliverableIdOf(slug(f.title), f.kind, f.label));
   return (
-    <Dialog title={task ? `${task.title} ${task.label}` : t('New task')} onClose={onClose} error={error}>
+    <Dialog title={task ? `${task.title} ${task.label}` : t('New Task')} onClose={onClose} error={error}>
       <form onSubmit={save} className="space-y-3">
         {task && task.stage !== 'internal' && <Field label={t('Task category')}><input maxLength={40} placeholder={t('Dialogue, SFX, QC…')} value={f.category} onChange={e => set({ category: e.target.value })} className={input} /></Field>}
         {!task && <>
@@ -491,7 +491,7 @@ export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, 
     try { await navigator.clipboard.writeText(text); setCopied('Copied.'); } catch { setCopied(text); }
   };
   return (
-    <Dialog title={t('Review changes')} onClose={onClose} error={error} wide>
+    <Dialog title={t('Review Changes')} onClose={onClose} error={error} wide>
       <section className="space-y-2">
         <h3 className="font-bold text-sm">{t('Drafts to approve')} ({pending.length})</h3>
         {byTask.map(list => (

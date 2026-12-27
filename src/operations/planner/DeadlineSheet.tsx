@@ -114,7 +114,7 @@ export const DeadlineSheet: React.FC<{
           {d.kind === 'conflict' && task && (
             <p className="text-ember font-semibold">
               {task.trackerDue ? t('Tracker date {date} stays in force over the sheet.', { date: d.held }) : t('Hand-set date {date} stays in force: {reason}', { date: d.held, reason: task.dueReason })}
-              {' '}<button type="button" className="underline" onClick={onReview}>{t('Review changes')}</button>
+              {' '}<button type="button" className="underline" onClick={onReview}>{t('Review Changes')}</button>
               {' '}<button type="button" className="underline" onClick={onSnapshot}>{t('Import Tracker Snapshot')}</button>
             </p>
           )}
