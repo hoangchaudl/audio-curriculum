@@ -200,6 +200,16 @@ describe('planner: trailer process', () => {
     await assertFails(getDoc(doc(as('member'), 'plannerTrailers/d1')));
     await assertSucceeds(commit(as('lead'), 2, [['plannerTrailers/d1', flow({ assets: { received: 'x', syncCut: '', voice: 'bad', framelock: '' } })]]));
   });
+  it('delivers a trailer only with approval and mix of its current version', async () => {
+    const item = (delivered) => ({
+      id: 'd1', titleId: 'fog', title: 'Fog', label: 'T1', milestone: '', due: '2026-12-31', dueTime: '', ownerId: '', priority: '',
+      delivered, cancelled: false, prerequisiteId: '', blocker: '', notes: '', link: '',
+    });
+    await seed((s) => setDoc(doc(s, 'plannerTrailers/d1'), flow()));
+    await assertSucceeds(commit(as('lead'), 1, [['plannerDeliverables/d1', item('')]]));
+    await assertFails(commit(as('lead'), 2, [['plannerDeliverables/d1', item('2026-12-28')]]));
+    await assertSucceeds(commit(as('lead'), 2, [['plannerDeliverables/d1', item('2026-12-28')], ['plannerTrailers/d1', flow({ mixDone: 1 })]]));
+  });
   it('a member logs trailer mix hours only while the current version is approved', async () => {
     const me = emailOf('member');
     await seed(async (db) => {
@@ -216,26 +226,6 @@ describe('planner: trailer process', () => {
     await assertFails(log('b'));
     await seed((s) => setDoc(doc(s, 'plannerTrailers/d1'), flow()));
     await assertSucceeds(log('c'));
-  });
-});
-
-describe('planner: own progress', () => {
-  const row = (who, extra = {}) => ({ id: `${emailOf(who)}_t1`, taskId: 't1', memberId: emailOf(who), bookingId: 'mine', status: 'doing', updatedAt: serverTimestamp(), ...extra });
-  const write = (as_, who, extra) => setDoc(doc(as(as_), `plannerProgress/${emailOf(who)}_t1`), row(who, extra));
-  it('two accounts: each writes only their own, on their own confirmed booking', async () => {
-    await assertSucceeds(write('member', 'member'));
-    await assertSucceeds(getDocs(query(collection(as('member'), 'plannerProgress'), where('memberId', '==', emailOf('member')))));
-    await assertSucceeds(getDocs(collection(as('lead'), 'plannerProgress')));
-    await assertFails(getDoc(doc(as('other'), `plannerProgress/${emailOf('member')}_t1`)));
-    await assertFails(write('other', 'member'));
-    await assertFails(write('other', 'other')); // 'mine' is not their booking
-    await assertSucceeds(write('other', 'other', { bookingId: 'theirs' }));
-    await assertFails(write('lead', 'member'));
-    await assertFails(write('member', 'member', { bookingId: 'draft' }));
-  });
-  it('a booking confirmed as taken off can no longer report progress', async () => {
-    await seed((db) => setDoc(doc(db, 'plannerBookings/mine'), booking('mine', { state: 'verified', visible: true, removal: 'approved' })));
-    await assertFails(write('member', 'member'));
   });
 });
 

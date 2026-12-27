@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { useT } from "../language";
 import { readiness, Trial } from "./readiness";
-import "./readiness.css";
+import { card, primaryBtn, secondaryBtn } from "../../components/assessment/ui";
 
 const stages = ["Creative", "Producer QC", "Mix / Master", "Delivered"];
 const now = 840;
@@ -16,6 +17,9 @@ const base: Trial = {
   name: "Teenage Mercenary",
   pic: "An",
   engineer: "Minh",
+  producer: "Thảo",
+  animator: "Khoa",
+  voice: "Yến",
   stage: 0,
   layout: 495,
   animate: 585,
@@ -34,318 +38,252 @@ const make = (name: string, id: string, changes: Partial<Trial>): Trial => ({
 });
 const demo = [
   base,
-  make("Doom Breaker", "T9", {
+  make("Doom Breaker", "T9", { voice: "Duy",
     pic: "Linh",
+    producer: "Quân",
+    animator: "Trang",
     booking: 900,
     cut: false,
     animate: 745,
   }),
-  make("Viral Hit", "T3", { pic: "", booking: null, animate: 660, hours: 3 }),
-  make("Romeo and Romeo", "T2", {
+  make("Viral Hit", "T3", { producer: "Quân", pic: "", booking: null, animate: 660, hours: 3 }),
+  make("Romeo and Romeo", "T2", { voice: "Nhi",
     pic: "Ngọc",
+    animator: "Phúc",
     animate: null,
-    blocker: "Hình trễ, ảnh hưởng ca 4h. ETA 16:00.",
+    blocker: "Picture is late and affects the 4h shift. ETA 16:00.",
     due: "07/01",
   }),
-  make("Star Catcher", "T6", {
+  make("Star Catcher", "T6", { voice: "Duy",
     pic: "Mai",
+    producer: "Vân",
+    animator: "Trang",
     started: 505,
     logged: 2,
     paused: true,
   }),
-  make("FOG LAND", "T5", { pic: "Hà", started: 575, logged: 3, stage: 1 }),
+  make("FOG LAND", "T5", { voice: "Nhi", producer: "Vân", animator: "Phúc", pic: "Hà", started: 575, logged: 3, stage: 1 }),
   make("Solo Leveling", "T1", {
+    mixStarted: true,
     pic: "An",
     started: 480,
     logged: 1,
     stage: 2,
     booking: 480,
   }),
-  make("Lookism", "T7", { pic: "Bảo", stale: true }),
-  make("Shifting Tails", "T8", { pic: "Vy", animate: null, cut: false }),
+  make("Lookism", "T7", { voice: "Duy", producer: "Quân", pic: "Bảo", stale: true }),
+  make("Shifting Tails", "T8", { animator: "Trang", pic: "Vy", layout: null, animate: null, cut: false }),
 ];
-const groups = [
-  "Tất cả",
-  "Có hình · chưa có log",
-  "Cần hỏi PIC",
-  "Thiếu PIC",
-  "Đang bị kẹt",
-  "Cần đồng bộ",
-];
-const cols = [
-  "PIC",
-  "Stage",
-  "Sync Cut",
-  "Layout",
-  "Animate",
-  "Framelock",
-  "Đầu ca",
-  "Bắt đầu",
-  "Đã log",
-  "Đã xếp",
-  "Mix PIC",
-  "Final",
-];
+// The short view is the default; the other columns are one tick away.
+const EXTRA = ["Sync Cut", "Layout", "Animate", "Shift Starts", "Audio Engineer"];
+// Statuses that need the Lead; everything else stays quiet. Listed first.
+const ATTENTION: Record<string, string> = {
+  "Ask Audio Creative": "bg-warm/20 text-ember",
+  "No Audio Creative": "bg-warm/20 text-ember",
+  Blocked: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
+  "Needs Sync": "bg-amber-500/20 text-amber-800 dark:text-amber-200",
+};
+// Framelock, Audio Creative and Mix share one three-step scale.
+const PROGRESS = {
+  "Not Started": "bg-gray-100 text-gray-600",
+  WIP: "bg-amber-500/20 text-amber-800 dark:text-amber-200",
+  Ready: "bg-go/20 text-leaf",
+  Done: "bg-go/20 text-leaf",
+};
+const FILTERS = ["All", "Needs Action", "Picture Ready, No Log"];
+const small = `${secondaryBtn} !text-xs !px-3 !py-1.5`;
+const main = `${primaryBtn} !text-xs !px-4 !py-2`;
+
+function Progress({ is }: { is: keyof typeof PROGRESS }) {
+  const t = useT();
+  return (
+    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${PROGRESS[is]}`}>
+      {t(is)}
+    </span>
+  );
+}
+
+// How far along the four stages a title is, readable without reading the label.
+function Stage({ at, revision }: { at: number; revision?: number }) {
+  const t = useT();
+  const color = ["bg-brand", "bg-purple-500", "bg-amber-500", "bg-go"][at];
+  return (
+    <>
+      <span className="flex gap-0.5" aria-hidden="true">
+        {stages.map((name, i) => <span key={name} className={`h-1.5 w-5 rounded-full ${i <= at ? color : "bg-gray-100"}`} />)}
+      </span>
+      <span className="mt-1 block font-semibold text-gray-800">{t(stages[at])}{revision ? " · V" + revision : ""}</span>
+    </>
+  );
+}
+
 export function ReadinessLab() {
-  const [rows, setRows] = useState(demo),
-    [sel, select] = useState(0),
-    [filter, change] = useState(0);
-  const [hidden, hide] = useState<string[]>([]),
-    [confirm, setConfirm] = useState(false);
+  const t = useT();
+  const [rows, setRows] = useState(demo);
+  const [open, setOpen] = useState("");
+  const [filter, setFilter] = useState(0);
+  const [confirm, setConfirm] = useState(false);
   const matches = (v: Trial, i: number) => {
     const z = readiness(v, now);
-    return i === 0 || (i === 1 ? z.unstarted : z.status === groups[i]);
+    return i === 0 || (i === 1 ? z.status in ATTENTION : z.unstarted);
   };
-  const choose = (i: number) => {
-    select(i);
+  const needs = (v: Trial) => Number(readiness(v, now).status in ATTENTION);
+  const shown = rows.filter((x) => matches(x, filter)).sort((a, b) => needs(b) - needs(a));
+  const toggle = (name: string) => {
+    setOpen(open === name ? "" : name);
     setConfirm(false);
   };
-  const r = rows[sel],
-    info = readiness(r, now);
   function patch(delta: Partial<Trial>) {
-    setRows(rows.map((x, i) => (i === sel ? { ...x, ...delta } : x)));
+    setRows(rows.map((x) => (x.name === open ? { ...x, ...delta } : x)));
     setConfirm(false);
-    change(0);
+    setFilter(0);
   }
-  const cells = (x: Trial) => [
-    x.pic || "—",
-    stages[x.stage],
-    x.cut ? "✓" : "Chưa rõ",
-    time(x.layout),
-    time(x.animate),
-    time(readiness(x, now).lock),
-    time(x.booking),
-    time(x.started),
-    x.logged + "h",
-    x.hours + "h",
-    x.engineer,
-    x.due,
-  ];
-  const tone = (s: string) =>
-    ["Cần hỏi PIC", "Đang bị kẹt", "Thiếu PIC"].includes(s) ? "attention" : "";
-  return (
-    <div className="readyLab">
-      <header>
-        <div>
-          <b>Audio Department · Readiness Lab</b>
-          <h2>Trailer nào cần theo dõi?</h2>
+
+  // The first action of a state is the main one.
+  const actionsOf = (r: Trial): [string, () => void][] => {
+    const info = readiness(r, now);
+    if (r.stale) return [["Simulate a New Sync", () => patch({ stale: false })]];
+    if (r.blocker)
+      return [
+        ["Move Draft to 16:00, Still Waiting for Picture", () => patch({ booking: 960, blocker: undefined })],
+        ["Resolved", () => patch({ blocker: undefined })],
+      ];
+    if (r.stage === 0 && !r.pic) return [["Draft Nam at 15:00", () => patch({ pic: "Nam", booking: 900 })]];
+    if (r.stage === 0) {
+      const list: [string, () => void][] = [];
+      if (info.lock === null) list.push(["Simulate Picture Ready", () => patch({ layout: r.layout ?? now, animate: r.animate ?? now })]);
+      if (r.started === null) list.push(["Simulate Start", () => patch({ started: now })]);
+      list.push(["Report a Blocked Shift", () => patch({ blocker: "The current shift is affected. Review the schedule." })]);
+      if (info.lock !== null)
+        list.push(["Sent to Producer QC", () => patch({ stage: 1 })], ["Creative Done & Producer Approved", () => setConfirm(true)]);
+      return list;
+    }
+    if (r.stage === 1)
+      return [
+        ["Producer Approved", () => setConfirm(true)],
+        ["Request Changes", () => patch({ stage: 0, revision: (r.revision || 1) + 1, started: null, logged: 0, booking: null, mixStarted: false, mixed: false })],
+      ];
+    if (r.stage === 2) {
+      if (r.mixed) return [["Sent to Client", () => patch({ stage: 3 })]];
+      const done: [string, () => void] = ["Mix Done", () => patch({ mixed: true })];
+      return r.mixStarted ? [done] : [["Simulate Mix Start", () => patch({ mixStarted: true })], done];
+    }
+    return [];
+  };
+
+  const detail = (r: Trial) => {
+    const info = readiness(r, now);
+    const facts: [string, React.ReactNode][] = [
+      ["Animator", r.animator],
+      ["Voice", r.voice],
+      ["Picture", `Framelock ${time(info.lock)} · Layout ${time(r.layout)} · Animate ${time(r.animate)} · Sync Cut ${r.cut ? "✓" : t("Not Checked")}`],
+      ["Audio Creative", `${r.pic || t("Unassigned")} · ${t("Shift Starts")} ${time(r.booking)} · ${t("Audio Started")} ${time(r.started)} · ${r.logged}h / ${r.hours}h`],
+      ["Audio Engineer", r.engineer],
+    ];
+    return (
+      <div className="sticky left-0 max-w-[calc(100vw-3rem)] space-y-3 whitespace-normal px-4 py-3">
+        {(info.status in ATTENTION || r.blocker) && (
+          <p className="text-sm font-semibold text-gray-900">
+            {info.status === "Ask Audio Creative"
+              ? t("{time} since picture was ready and the shift began, and the Audio Creative has not started. Check their other bookings or timer before reassigning.", { time: duration(info.late) })
+              : r.stale
+                ? t("Old snapshot. Get new data before drawing conclusions.")
+                : t(r.blocker || info.status)}
+          </p>
+        )}
+        <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-3">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-gray-500">{t(label)}</dt>
+              <dd className="font-semibold text-gray-800">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap items-center gap-2">
+          {confirm ? (
+            <>
+              <span className="text-sm font-semibold text-gray-900">{t("Did the Producer approve this exact version after the Creative self-QC?")}</span>
+              <button type="button" className={main} onClick={() => patch({ stage: 2 })}>{t("Confirm Approval")}</button>
+              <button type="button" className={small} onClick={() => setConfirm(false)}>{t("Cancel")}</button>
+            </>
+          ) : (
+            actionsOf(r).map(([label, act], i) => (
+              <button key={label} type="button" className={i ? small : main} onClick={act}>{t(label)}</button>
+            ))
+          )}
         </div>
-        <button
-          onClick={() => {
-            setRows(demo);
-            choose(0);
-            change(0);
-            hide([]);
-          }}
-        >
-          ↻ Làm lại
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      <header className="flex flex-wrap items-start gap-3">
+        <div className="mr-auto">
+          <h2 className="font-bold text-lg text-gray-900">{t("What in Production Needs Attention?")}</h2>
+          <p className="text-xs text-gray-500">{t("Sample data as of 14:00, 6 Jan 2027. Nothing here is saved or sent.")}</p>
+        </div>
+        <button type="button" className={small} onClick={() => { setRows(demo); setOpen(""); setFilter(0); setConfirm(false); }}>
+          {t("Reset")}
         </button>
       </header>
-      <p>
-        Mô phỏng · 14:00 ngày 06/01/2027 (VN) · Không kết nối Tracker. Chưa có
-        log không có nghĩa là chưa làm.
-      </p>
-      <nav>
-        {groups.map((g, i) => (
-          <button
-            key={g}
-            aria-pressed={filter === i}
-            onClick={() => {
-              change(i);
-              const k = rows.findIndex((x) => matches(x, i));
-              if (k >= 0) choose(k);
-            }}
-          >
-            {g} · {rows.filter((x) => matches(x, i)).length}
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t("Filter")}>
+        {FILTERS.map((g, i) => (
+          <button key={g} type="button" aria-pressed={filter === i} className={filter === i ? main : small} onClick={() => setFilter(i)}>
+            {t(g)} · {rows.filter((x) => matches(x, i)).length}
           </button>
         ))}
-      </nav>
-      <details>
-        <summary>
-          Chọn cột · {cols.length - hidden.length}/{cols.length}
-        </summary>
-        {cols.map((c) => (
-          <label key={c}>
-            <input
-              type="checkbox"
-              checked={!hidden.includes(c)}
-              onChange={() =>
-                hide(
-                  hidden.includes(c)
-                    ? hidden.filter((y) => y !== c)
-                    : [...hidden, c],
-                )
-              }
-            />{" "}
-            {c}
-          </label>
-        ))}
-      </details>
-      <div className="labscroll">
-        <table>
+      </div>
+      <div className={`${card} !p-0 overflow-x-auto`}>
+        <table className="w-full whitespace-nowrap text-xs tabular-nums">
           <thead>
-            <tr>
-              <th>Trailer</th>
-              <th>Tín hiệu</th>
-              {cols.map((c) => !hidden.includes(c) && <th key={c}>{c}</th>)}
+            <tr className="text-left text-gray-500">
+              {["Title", "Producer", "Signal", "Stage", "Framelock", "Audio Creative", "Mix / Master", "Final Due"].map((c) => (
+                <th key={c} scope="col" className="px-3 py-2.5 font-semibold">{t(c)}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((x, i) => {
+            {shown.map((x) => {
               const z = readiness(x, now);
+              const on = open === x.name;
               return (
-                matches(x, filter) && (
-                  <tr
-                    key={x.name}
-                    aria-selected={sel === i}
-                    onClick={() => choose(i)}
-                  >
-                    <td>
-                      <button onClick={() => choose(i)}>
+                <React.Fragment key={x.name}>
+                  <tr onClick={() => toggle(x.name)} className={`border-t cursor-pointer ${on ? "bg-brand/15" : "hover:bg-gray-50"}`}>
+                    <th scope="row" className="px-3 py-2.5 text-left font-normal">
+                      <button type="button" aria-expanded={on} className="block text-sm font-bold text-gray-900" onClick={(e) => { e.stopPropagation(); toggle(x.name); }}>
                         {x.name} · {x.id}
                       </button>
+                    </th>
+                    <td className="px-3 text-gray-800">{x.producer}</td>
+                    <td className="px-3">
+                      <span className={ATTENTION[z.status] ? `rounded-full px-2 py-0.5 font-semibold ${ATTENTION[z.status]}` : "text-gray-500"}>{t(z.status)}</span>
                     </td>
-                    <td>
-                      <span className={tone(z.status)}>{z.status}</span>
+                    <td className="px-3"><Stage at={x.stage} revision={x.revision} /></td>
+                    <td className="px-3"><Progress is={z.framelock} /></td>
+                    <td className="px-3">
+                      <Progress is={z.creative} />
+                      <span className="ml-1.5 text-gray-700">{x.pic || "—"}</span>
                     </td>
-                    {cells(x).map(
-                      (v, n) =>
-                        !hidden.includes(cols[n]) && <td key={n}>{v}</td>,
-                    )}
+                    <td className="px-3">
+                      <Progress is={z.mix} />
+                      <span className="ml-1.5 text-gray-700">{x.engineer}</span>
+                    </td>
+                    <td className="px-3 text-gray-700">{x.due}</td>
                   </tr>
-                )
+                  {on && (
+                    <tr className="bg-brand/10">
+                      <td colSpan={8}>{detail(x)}</td>
+                    </tr>
+                  )}
+                </React.Fragment>
               );
             })}
           </tbody>
         </table>
+        {!shown.length && <p className="p-4 text-sm text-gray-600">{t("Nothing in this group.")}</p>}
       </div>
-      {!rows.some((x) => matches(x, filter)) ? (
-        <p>Không có trailer thuộc nhóm này.</p>
-      ) : (
-        <section>
-          <header>
-            <h3>
-              {r.name} · {r.id} {r.revision ? " · V" + r.revision : ""}
-            </h3>
-            <b>
-              {stages[r.stage]} · {r.pic || "Chưa giao"} → {r.engineer} (Mix)
-            </b>
-          </header>
-          <p>
-            {info.status === "Cần hỏi PIC"
-              ? "Đã qua " +
-                duration(info.late) +
-                " từ mốc muộn hơn giữa đầu ca và lúc đủ hình. Chưa thấy Audio Creative bắt đầu. Kiểm tra lịch khác hoặc timer trước khi đổi PIC."
-              : r.stale
-                ? "Snapshot cũ. Cần dữ liệu mới trước khi kết luận."
-                : r.blocker || info.status}
-          </p>
-          <p>
-            Sync Cut {r.cut ? "✓" : "chưa tick · AAF chưa xác minh"} &nbsp; /
-            &nbsp; Layout {time(r.layout)} + Animate {time(r.animate)} →
-            Framelock {time(info.lock)} &nbsp; / &nbsp; Final {r.due}
-          </p>
-          <nav>
-            {r.stale ? (
-              <button onClick={() => patch({ stale: false })}>
-                Mô phỏng sync mới
-              </button>
-            ) : r.blocker ? (
-              <>
-                <button
-                  onClick={() => patch({ booking: 960, blocker: undefined })}
-                >
-                  Dời nháp tới 16:00 · vẫn chờ hình
-                </button>
-                <button onClick={() => patch({ blocker: undefined })}>
-                  Đã xử lý
-                </button>
-              </>
-            ) : r.stage === 0 ? (
-              <>
-                {!r.pic ? (
-                  <button onClick={() => patch({ pic: "Nam", booking: 900 })}>
-                    Xếp nháp Nam · 15:00
-                  </button>
-                ) : (
-                  <>
-                    {info.lock === null && (
-                      <button onClick={() => patch({ animate: now })}>
-                        Mô phỏng có hình
-                      </button>
-                    )}
-                    {r.started === null && (
-                      <button onClick={() => patch({ started: now })}>
-                        Mô phỏng Start
-                      </button>
-                    )}
-                    <button
-                      onClick={() =>
-                        patch({
-                          blocker:
-                            "Ca hiện tại bị ảnh hưởng. Cần xem lại lịch.",
-                        })
-                      }
-                    >
-                      Báo kẹt lịch
-                    </button>
-                    {info.lock !== null && (
-                      <>
-                        <button onClick={() => patch({ stage: 1 })}>
-                          Đã gửi Producer QC
-                        </button>
-                        <button onClick={() => setConfirm(true)}>
-                          Creative Done &amp; Producer Approved
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-              </>
-            ) : r.stage === 1 ? (
-              <>
-                <button onClick={() => setConfirm(true)}>
-                  Producer đã duyệt
-                </button>
-                <button
-                  onClick={() =>
-                    patch({
-                      stage: 0,
-                      revision: (r.revision || 1) + 1,
-                      started: null,
-                      logged: 0,
-                      booking: null,
-                    })
-                  }
-                >
-                  Trả sửa
-                </button>
-              </>
-            ) : r.stage === 2 ? (
-              <button
-                onClick={() =>
-                  r.mixed ? patch({ stage: 3 }) : patch({ mixed: true })
-                }
-              >
-                {r.mixed ? "Đã gửi khách" : "Mix xong"}
-              </button>
-            ) : null}
-          </nav>
-          {confirm && (
-            <div>
-              Producer đã duyệt đúng bản sau khi Creative tự QC?{" "}
-              <button onClick={() => patch({ stage: 2 })}>
-                Xác nhận duyệt
-              </button>{" "}
-              <button onClick={() => setConfirm(false)}>Huỷ</button>
-            </div>
-          )}
-        </section>
-      )}
-      <p>
-        Thử thay đổi tín hiệu trong phiên này. Không ghi booking, không gửi tin
-        nhắn. Giờ hiển thị là giờ đồng hồ, có thể bao gồm giờ nghỉ.
-      </p>
+      <p className="text-xs text-gray-500">{t("Click a row for animator, voice, other details and actions.")}</p>
     </div>
   );
 }

@@ -63,7 +63,7 @@ export interface Block { taskId: string; source: string; at: string; by: string;
 // version that step happened for (0 = never), so a newer version cancels it without clearing it.
 export interface TrailerFlow {
   id: string; version: number; sent: number; approved: number; mixDone: number;
-  // Absent = nobody has checked what arrived. `received` and `framelock` are when; the others say what is wrong.
+  // Written by an earlier build only: kept so those records still read and save.
   assets?: { received: string; syncCut: string; voice: string; framelock: string };
   history: { action: string; version: number; by: string; at: string; note: string }[];
 }
@@ -91,12 +91,6 @@ export interface Booking {
   // Copied from the task and its deadline on every write, because members cannot read those (stampBookings).
   category?: string; due?: string; link?: string;
 }
-
-// plannerProgress/{memberId}_{taskId}: what a member says about their own part. It is not logged
-// time or a booking state, and no import or planner write touches it.
-export type ProgressStatus = 'todo' | 'doing' | 'done';
-export const PROGRESS_LABEL: Record<ProgressStatus, string> = { todo: 'Not started', doing: 'In progress', done: 'My part is done' };
-export interface Progress { id: string; taskId: string; memberId: string; bookingId: string; status: ProgressStatus }
 
 // plannerDays/{memberId}_{date}. No leave reasons, ever.
 export interface Day {
@@ -137,7 +131,7 @@ export interface Person {
   excluded?: boolean; // left out of capacity totals and forecasts; access is unaffected
 }
 
-export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[]; deliverables?: Deliverable[]; trailers?: TrailerFlow[]; progress?: Progress[] }
+export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[]; deliverables?: Deliverable[]; trailers?: TrailerFlow[] }
 
 export const planningPeople = (members: OpsMember[], settings: PersonSettings[], bookings: Booking[] = []): Person[] =>
   members
@@ -297,13 +291,8 @@ export const trailerStage = (board: Board, id: string): TrailerStage => {
   if (producerApproved(board, id)) return flow.mixDone === flow.version && board.deliverables?.find(d => d.id === id)?.delivered ? 'delivered' : 'mix';
   return flow.sent === flow.version ? 'qc' : 'creative';
 };
-export type AssetFile = 'syncCut' | 'voice' | 'framelock';
-export const assetsOf = (flow: TrailerFlow) => flow.assets ?? { received: '', syncCut: '', voice: '', framelock: '' };
-// '' = everything a Producer review needs has arrived.
-export const assetBlock = (flow: TrailerFlow) => {
-  const a = assetsOf(flow);
-  return !a.received ? 'The Sync-Cut & Voice Timeline / AAF package is not confirmed.' : a.syncCut || a.voice ? 'A file in the Sync-Cut & Voice Timeline / AAF package has a problem.' : a.framelock ? '' : 'The framelock has not arrived.';
-};
+// A missing tick means "not checked", so a trailer is never held by it; its problems are reported as a blocker.
+export const assetsHold = (t: Task) => t.stage === 'creative' && t.kind !== 'trailer' && !t.assetsReady;
 // Older trailers that only carry handoffVersion are not proof of a Producer review.
 export const handoffReady = (board: Board, mix: Task) => (mix.kind === 'trailer' ? producerApproved(board, mix.deliverableId)
   : creativeTasks(board, mix.deliverableId).every(c => c.handoffVersion === c.version));
@@ -378,7 +367,7 @@ export const checkAllocation = (board: Board, a: Allocation) => {
   if (!due) { if (task.stage !== 'internal') soft.push('The due date is unknown.'); }
   else if (a.date > due) soft.push('After the due date.');
   else if (a.date === due && task.scope === 'production') soft.push('No day left for review before the due date.');
-  if (task.stage === 'creative' && !task.assetsReady) soft.push('Assets are not ready yet.');
+  if (assetsHold(task)) soft.push('Assets are not ready yet.');
   if (task.kind === 'trailer' && task.stage === 'creative' && a.role === 'primary'
     && board.bookings.some(b => b.taskId === task.id && b.id !== a.bookingId && active(b) && b.role === 'primary' && b.memberId !== a.memberId))
     soft.push('This trailer already has another Audio Creative in charge.');

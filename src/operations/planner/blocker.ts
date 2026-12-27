@@ -3,7 +3,7 @@
 import { Item, itemName, linesOf, listDeliverables, closeDeliverable } from './deliverables.js';
 import {
   Block, Board, Booking, PlanError, Task, Write, addDays, allocate, applyWrites, checkAllocation, dayLoad, effectiveDue,
-  handoffReady, isWeekend, remaining, trailerFlow, assetsOf, isTrailer, unallocate,
+  assetsHold, handoffReady, isWeekend, remaining, unallocate,
 } from './model.js';
 
 const find = (board: Board, id: string): Item => {
@@ -12,15 +12,12 @@ const find = (board: Board, id: string): Item => {
   return item;
 };
 
-// What holds this deliverable up: the reported blocker, and any trailer file reported broken.
+// What holds this deliverable up: the reported blocker.
 export const stuck = (board: Board, item: Item): { what: string[]; block?: Block; tasks: Task[] } => {
-  const files = isTrailer(board, item.id) ? assetsOf(trailerFlow(board, item.id)) : null;
-  const broken = files ? [files.syncCut, files.voice].filter(Boolean) : [];
-  const what = [item.blocker, ...broken].filter(Boolean);
+  const what = [item.blocker].filter(Boolean);
   const block = item.blocker ? item.block : undefined;
   const open = item.tasks.filter(t => !t.completedAt);
-  const tasks = !what.length ? [] : block?.taskId ? open.filter(t => t.id === block.taskId)
-    : item.blocker ? open : open.filter(t => t.stage === 'creative');
+  const tasks = !what.length ? [] : block?.taskId ? open.filter(t => t.id === block.taskId) : open;
   return { what, block, tasks };
 };
 
@@ -98,7 +95,7 @@ export const options = (board: Board, id: string, bookingId: string, today: stri
     || (x.titleId === item.titleId && x.label === item.label)).map(x => x.id));
   // Work that can really be done that day: assets in, and for a mix the Producer's approval.
   const ready = (t: Task) => !t.completedAt && !blocked.has(t.deliverableId) && person.eligibleStages.includes(t.stage)
-    && (t.stage !== 'creative' || t.assetsReady) && (t.stage !== 'mix' || handoffReady(board, t));
+    && !assetsHold(t) && (t.stage !== 'mix' || handoffReady(board, t));
   // Never a second person in charge: only your own tasks, or ones nobody holds yet.
   const open = (t: Task) => {
     const held = board.bookings.filter(x => x.taskId === t.id && !x.removal);

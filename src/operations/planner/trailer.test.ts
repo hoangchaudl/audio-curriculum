@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board, Deliverable, Write, allocate, checkAllocation, effectiveDue, handoffReady, makeTask, planningPeople, trailerStage, withFinalDue } from './model';
 import { closeDeliverable, listDeliverables, saveDeliverable } from './deliverables';
 import { applyLaunch, planLaunch } from './launchPlan';
-import { approveCreative, confirmFramelock, confirmPackage, finishMix, reportAsset, reopenMix, requestChanges, sendToClient, sendToProducer } from './trailer';
+import { approveCreative, finishMix, reopenMix, requestChanges, sendToClient, sendToProducer } from './trailer';
 
 const TODAY = '2026-12-28';
 const who = { by: 'lead@x', today: TODAY, at: '2026-12-28T03:00:00Z' };
@@ -13,7 +13,7 @@ const doc = (id: string, extra: Partial<Deliverable> = {}): Deliverable => ({
 });
 const task = (stage: 'creative' | 'mix', extra: object = {}) =>
   ({ ...makeTask({ title: 'Fog', kind: 'trailer', label: 'T1', stage, estimatedMinutes: 240, due: '2026-12-31', deliverableId: 'd' }), assetsReady: true, ...extra });
-const board = (p: Partial<Board> = {}): Board => ({ tasks: [task('creative'), task('mix')], bookings: [], days: [], people, deliverables: [doc('d')], trailers: [{ id: 'd', version: 1, sent: 0, approved: 0, mixDone: 0, history: [], assets: { received: 'x', syncCut: '', voice: '', framelock: 'x' } }], ...p });
+const board = (p: Partial<Board> = {}): Board => ({ tasks: [task('creative'), task('mix')], bookings: [], days: [], people, deliverables: [doc('d')], trailers: [{ id: 'd', version: 1, sent: 0, approved: 0, mixDone: 0, history: [] }], ...p });
 const apply = (b: Board, writes: Write[]): Board => {
   const merge = <T extends { id: string }>(list: T[], col: string) => {
     const m = new Map(list.map(x => [x.id, x]));
@@ -23,20 +23,20 @@ const apply = (b: Board, writes: Write[]): Board => {
   return { ...b, tasks: merge(b.tasks, 'plannerTasks'), bookings: merge(b.bookings, 'plannerBookings'), deliverables: merge(b.deliverables!, 'plannerDeliverables'), trailers: merge(b.trailers!, 'plannerTrailers') };
 };
 const mix = (b: Board) => b.tasks.find(t => t.stage === 'mix')!;
-const approved = () => apply(board(), approveCreative(board(), 'd', 1, 'Slack link', who, 'QC'));
+const approved = () => apply(board(), approveCreative(board(), 'd', 1, who, true));
 
 describe('trailer stages', () => {
   it('goes Creative -> Producer QC -> Mix -> Delivered, one step at a time', () => {
     let b = board();
-    expect(() => approveCreative(b, 'd', 1, 'link', who)).toThrow('not waiting');
-    b = apply(b, sendToProducer(b, 'd', 1, 'QC', who));
+    expect(() => approveCreative(b, 'd', 1, who)).toThrow('not waiting');
+    b = apply(b, sendToProducer(b, 'd', 1, who));
     expect(trailerStage(b, 'd')).toBe('qc');
-    expect(() => sendToProducer(b, 'd', 1, 'QC', who)).toThrow('already sent');
-    expect(() => finishMix(b, 'd', 1, who)).toThrow('not approved');
-    b = apply(b, approveCreative(b, 'd', 1, 'link', who));
+    expect(() => sendToProducer(b, 'd', 1, who)).toThrow('already sent');
+    expect(() => finishMix(b, 'd', 1, who, 'Ann')).toThrow('not approved');
+    b = apply(b, approveCreative(b, 'd', 1, who));
     expect(trailerStage(b, 'd')).toBe('mix');
     expect(() => sendToClient(b, 'd', 1, who)).toThrow('mix for this version is not done');
-    b = apply(b, finishMix(b, 'd', 1, who));
+    b = apply(b, finishMix(b, 'd', 1, who, 'Ann'));
     expect(listDeliverables(b)[0].delivered).toBe(''); // finished is not sent
     b = apply(b, sendToClient(b, 'd', 1, who));
     expect(trailerStage(b, 'd')).toBe('delivered');
@@ -44,10 +44,10 @@ describe('trailer stages', () => {
     b = apply(b, reopenMix(b, 'd', 1, 'clipping', who));
     expect([trailerStage(b, 'd'), handoffReady(b, mix(b))]).toEqual(['mix', true]);
   });
-  it('direct approval needs assets, self-QC and evidence', () => {
-    expect(() => approveCreative(board(), 'd', 1, ' ', who, 'QC')).toThrow('approval can be seen');
-    expect(() => approveCreative(board({ trailers: [] }), 'd', 1, 'x', who, 'QC')).toThrow('not confirmed');
-    expect(approved().trailers![0]).toMatchObject({ sent: 1, approved: 1 });
+  it('direct approval is one confirmation that writes both events', () => {
+    const b = approved();
+    expect(b.trailers![0]).toMatchObject({ sent: 1, approved: 1 });
+    expect(b.trailers![0].history.map(h => [h.action, h.by, h.at])).toEqual([['Sent to Producer', who.by, who.at], ['Producer Approved', who.by, who.at]]);
   });
   it('a rework is one new version, voids the old approval and refuses the late V1 answer', () => {
     let b = approved();
@@ -55,33 +55,41 @@ describe('trailer stages', () => {
     expect([trailerStage(b, 'd'), handoffReady(b, mix(b))]).toEqual(['creative', false]);
     expect(b.tasks.find(t => t.stage === 'creative')).toMatchObject({ version: 2, completedAt: '' });
     expect(() => requestChanges(b, 'd', 1, 'again', who)).toThrow('version changed');
-    expect(() => approveCreative(b, 'd', 1, 'late', who)).toThrow('version changed');
-    b = apply(b, approveCreative(b, 'd', 2, 'link', who, 'QC'));
+    expect(() => approveCreative(b, 'd', 1, who)).toThrow('version changed');
+    b = apply(b, approveCreative(b, 'd', 2, who, true));
     expect(handoffReady(b, mix(b))).toBe(true);
   });
 });
 
-describe('assets and self-QC', () => {
-  const send = (b: Board) => sendToProducer(b, 'd', 1, 'QC', who);
-  it('needs one package confirmation, the framelock and the self-QC before sending', () => {
-    let b = board({ trailers: [], tasks: [task('creative', { assetsReady: false }), task('mix')] });
-    expect(() => send(b)).toThrow('not confirmed');
-    b = apply(b, confirmPackage(b, 'd', who));
-    expect(b.tasks.find(t => t.stage === 'creative')!.assetsReady).toBe(true); // work can start before picture
-    expect(() => confirmPackage(b, 'd', who)).toThrow('already confirmed');
-    expect(() => send(b)).toThrow('framelock');
-    b = apply(b, confirmFramelock(b, 'd', who));
-    expect(() => sendToProducer(b, 'd', 1, '', who)).toThrow('self-QC');
-    expect(apply(b, send(b)).trailers![0].sent).toBe(1);
+describe('missing ticks and faults', () => {
+  const unticked = () => board({ trailers: [], tasks: [task('creative', { assetsReady: false }), task('mix')] });
+  it('a forgotten tick blocks neither a draft booking nor the Producer review', () => {
+    const b = unticked(), creative = b.tasks[0];
+    const c = checkAllocation({ ...b, people: planningPeople([{ id: 'ann', email: 'ann', name: 'ann', role: 'member', title: 'sound_designer', active: true }], []) },
+      { taskId: creative.id, memberId: 'ann', date: TODAY, minutes: 60, role: 'primary' });
+    expect([c.errors, c.soft]).toEqual([[], []]);
+    expect(apply(b, approveCreative(b, 'd', 1, who, true)).trailers![0].approved).toBe(1);
   });
-  it('a problem with one file blocks sending until it is replaced, and keeps an approval already given', () => {
-    let b = apply(board(), reportAsset(board(), 'd', 'voice', 'missing line 4', who));
-    expect(() => send(b)).toThrow('has a problem');
-    expect(b.tasks.find(t => t.stage === 'creative')!.assetsReady).toBe(false);
-    b = apply(b, confirmPackage(b, 'd', who));
-    expect(send(b)).toHaveLength(1);
-    const after = apply(approved(), reportAsset(approved(), 'd', 'syncCut', 'late change', who));
-    expect(handoffReady(after, mix(after))).toBe(true);
+  it('a file fault noted by an earlier build does not block approval, and the note is kept', () => {
+    const assets = { received: 'x', syncCut: '', voice: 'missing line 4', framelock: '' };
+    const b = board({ trailers: [{ id: 'd', version: 1, sent: 1, approved: 0, mixDone: 0, history: [], assets }] });
+    expect(apply(b, approveCreative(b, 'd', 1, who)).trailers![0]).toMatchObject({ approved: 1, assets });
+  });
+});
+
+describe('finishing the mix', () => {
+  const noMix = () => { const b = board({ tasks: [task('creative')] }); return apply(b, approveCreative(b, 'd', 1, who, true)); };
+  it('a trailer without a booked engineer needs the name of who mixed it', () => {
+    for (const b of [noMix(), approved()]) {
+      expect(() => finishMix(b, 'd', 1, who)).toThrow('name who mixed');
+      expect(() => sendToClient(b, 'd', 1, who)).toThrow('mix for this version is not done');
+      expect(apply(b, finishMix(b, 'd', 1, who, 'Outside PIC')).trailers![0].history.pop()).toMatchObject({ action: 'Mix done', note: 'Outside PIC' });
+    }
+  });
+  it('a booked engineer is enough', () => {
+    let b = approved();
+    b = apply(b, allocate(b, { taskId: mix(b).id, memberId: 'eng', date: TODAY, minutes: 60, role: 'primary' }, 'x'));
+    expect(apply(b, finishMix(b, 'd', 1, who)).trailers![0].mixDone).toBe(1);
   });
 });
 

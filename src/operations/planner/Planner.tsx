@@ -10,12 +10,11 @@ import { Banner } from '../pages';
 import { Undo, commit, undoWrites, useBoard } from './data';
 import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
-  PROGRESS_LABEL, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
+  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
-  holidayOn,
+  holidayOn, loggedMinutes,
 } from './model';
-import { SelfQcContext, TrailerPanel } from './TrailerPanel';
-import { selfQcOf } from './selfQc';
+import { TrailerPanel } from './TrailerPanel';
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
 import { useLibrary } from './libraryData';
@@ -23,8 +22,7 @@ import type { Candidate } from './matching';
 import { SuggestDialog } from './SuggestDialog';
 import { AutoAllocate, Ghost, ghostStyle } from './AutoAllocate';
 import { AllocateDialog, DeadlineImport, PTO_STRIPES, PersonDialog, ReviewDialog, SnapshotImport, StudioOffDialog, TaskDialog, Menu } from './dialogs';
-import { LogSummary } from './TimeLogs';
-import { MyTasks } from './MyTasks';
+import { LogDialog, LogSummary } from './TimeLogs';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
 import { ReadinessLab } from './ReadinessLab';
@@ -40,7 +38,7 @@ type Open =
   | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' } | { kind: 'studio' };
 
 const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
-export const STAGE_COLOR: Record<string, string> = {
+const STAGE_COLOR: Record<string, string> = {
   creative: 'bg-blue-500/15 text-blue-800 dark:text-blue-200 border-blue-500',
   mix: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-500',
   revise: 'bg-purple-500/15 text-purple-800 dark:text-purple-200 border-purple-500',
@@ -61,16 +59,16 @@ export const PlannerPage: React.FC<{ uid: string; email: string; access: OpsAcce
   if (data.error) return <Banner tone="error">{t(data.error)}</Banner>;
   if (!data.loaded) return <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>;
   return planner
-    ? <SelfQcContext.Provider value={selfQcOf(titles)}><PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} /></SelfQcContext.Provider>
-    : <MyTasks bookings={data.board.bookings} logs={data.logs} progress={data.board.progress ?? []} email={email} />;
+    ? <PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} />
+    : <MySchedule bookings={data.board.bookings} logs={data.logs} email={email} />;
 };
 
-export const useWeek = () => {
+const useWeek = () => {
   const [monday, setMonday] = useState(() => mondayOf(todayInVietnam()));
   return { monday, move: (n: number) => setMonday(m => addDays(m, n * 7)), today: () => setMonday(mondayOf(todayInVietnam())), show: (date: string) => setMonday(mondayOf(date)) };
 };
 
-export const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
+const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
   const t = useT();
   return (
     <div className="flex items-center gap-2">
@@ -78,6 +76,66 @@ export const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }
       <button onClick={week.today} className={secondaryBtn}>{t('Today')}</button>
       <button onClick={() => week.move(1)} aria-label={t('Next week')} className={secondaryBtn}><ChevronRight className="w-4 h-4" /></button>
       <b className="text-sm text-gray-800 whitespace-nowrap">{shortDay(week.monday)} – {shortDay(addDays(week.monday, 6))} · {addDays(week.monday, 6).slice(0, 4)}</b>
+    </div>
+  );
+};
+
+export const MySchedule: React.FC<{ bookings: Booking[]; logs: TimeLog[]; email: string }> = ({ bookings, logs, email }) => {
+  const t = useT();
+  const week = useWeek();
+  const [logging, setLogging] = useState<{ booking?: Booking; log?: TimeLog } | null>(null);
+  // Sessions worked this week or on this week's bookings, so every one stays editable,
+  // including work done ahead of the booked day or on a booking since moved.
+  const inWeek = (date: string) => date >= week.monday && date <= addDays(week.monday, 6);
+  const shownIds = new Set(bookings.filter(b => inWeek(b.date)).map(b => b.id));
+  const weekLogs = logs.filter(l => inWeek(l.workDate) || shownIds.has(l.bookingId))
+    .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.title.localeCompare(b.title));
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => !isWeekend(d) || bookings.some(b => b.date === d));
+  return (
+    <div className="space-y-4">
+      <header className="space-y-1">
+        <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t('My schedule')}</h1>
+        <p className="text-sm text-gray-600">{t('Only your confirmed bookings and internal work. Official production bookings live on the Production Tracker.')}</p>
+      </header>
+      <WeekNav week={week} />
+      {days.map(date => {
+        const mine = bookings.filter(b => b.date === date);
+        return (
+          <section key={date} className={card}>
+            <h2 className="text-sm font-bold text-gray-800">{shortDay(date)}</h2>
+            {mine.length === 0 ? <p className="text-sm text-gray-500 mt-1">{t('Nothing confirmed.')}</p> : (
+              <ul className="mt-2 space-y-1.5">
+                {mine.map(b => {
+                  const logged = loggedMinutes(logs.filter(l => l.bookingId === b.id));
+                  return (
+                    <li key={b.id} className={`rounded-xl border px-3 py-2 text-sm flex flex-wrap items-center gap-2 ${STAGE_COLOR[b.stage]}`}>
+                      <span className="mr-auto">
+                        <b>{b.title} {b.label}</b> · {t(STAGE_LABEL[b.stage])} · {hours(b.minutes)} · {t(STATE_LABEL[b.state])}
+                        <span className="block text-xs">{logged === null ? t('Not logged') : t('Logged {hours}', { hours: hours(logged) })}</span>
+                      </span>
+                      {b.visible && <button onClick={() => setLogging({ booking: b })} className={secondaryBtn}>{t('Log time')}</button>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+      {weekLogs.length > 0 && (
+        <section className={card}>
+          <h2 className="text-sm font-bold text-gray-800">{t('My logged time')}</h2>
+          <ul className="mt-2 space-y-1.5">
+            {weekLogs.map(l => (
+              <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+                <span className="mr-auto">{shortDay(l.workDate)} · <b>{l.title} {l.label}</b> · {t(STAGE_LABEL[l.stage])} · {hours(l.minutes)} · {t(l.type === 'revision' ? 'Revision' : 'Production')}</span>
+                <button onClick={() => setLogging({ log: l })} className="font-semibold underline">{t('Edit')}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {logging && <LogDialog {...logging} email={email} onClose={() => setLogging(null)} />}
     </div>
   );
 };
@@ -102,10 +160,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [auto, setAuto] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [tab, setTab] = useState<'lab' | 'timeline' | 'schedule' | 'mine' | 'forecast' | 'spock'>('timeline');
+  const [tab, setTab] = useState<'lab' | 'timeline' | 'schedule' | 'forecast' | 'spock'>('timeline');
   const spock = useSpockConfig();
-  const [person, setViewing] = useState('');
-  const viewing = person || board.people[0]?.id || '';
   const [attendanceNote, setAttendanceNote] = useState<Awaited<ReturnType<typeof refreshAttendance>>>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -184,7 +240,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       </header>
 
       <nav className="flex flex-wrap gap-1 border-b" aria-label={t('Planner views')}>
-        {([['timeline', 'Timeline'], ['lab', 'Readiness Lab'], ['schedule', 'Schedule Board'], ['mine', 'My Tasks'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
+        {([['timeline', 'Timeline'], ['lab', 'Readiness Lab'], ['schedule', 'Schedule Board'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
@@ -194,14 +250,6 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {attendanceNote && <Banner>{t(attendanceNote.text, attendanceNote.values)}</Banner>}
       {tab === 'lab' && <ReadinessLab />}
       {tab === 'spock' && <SpockSync board={board} config={spock.config} email={email} run={run} busy={busy} />}
-      {tab === 'mine' && <>
-        {/* What one member sees. Read only: progress and time are theirs to write. */}
-        <select aria-label={t('Person')} value={viewing} onChange={e => setViewing(e.target.value)} className={`${input} !w-auto`}>
-          {board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <MyTasks readOnly email={viewing} bookings={board.bookings.filter(b => b.memberId === viewing && b.visible)}
-          logs={logs.filter(l => l.memberId === viewing)} progress={(board.progress ?? []).filter(x => x.memberId === viewing)} />
-      </>}
       {tab === 'forecast' && <ForecastTab board={board} logs={logs} />}
       {tab === 'timeline' && <TimelineTab board={board} run={run} busy={busy} email={email}
         onBooking={b => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
@@ -343,7 +391,6 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                               <span className="block font-bold truncate">{b.locked && <Lock aria-label={t('Locked')} className="w-3 h-3 inline mr-0.5" />}{b.title} {b.label}</span>
                               <span className="block">{board.tasks.find(x => x.id === b.taskId)?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}</span>
                               <span className="block opacity-80">{b.scope === 'internal' ? `${t('Internal work')} · ` : ''}{t(b.removal ? 'To be removed' : STATE_LABEL[b.state])}</span>
-                              {board.progress?.filter(x => x.memberId === b.memberId && x.taskId === b.taskId).map(x => <span key={x.id} className="block font-semibold">{t(PROGRESS_LABEL[x.status])}</span>)}
                               {conflictIds.has(b.id) && <span className={`${chip} bg-rose text-ember`}>{t('Conflict')}</span>}
                             </button>
                           ))}

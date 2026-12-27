@@ -820,21 +820,6 @@ service cloud.firestore {
       let flow = /databases/$(database)/documents/plannerTrailers/$(id);
       return exists(flow) && get(flow).data.approved == get(flow).data.version;
     }
-    // A member's own word on their part of a task. Leadership reads it; only the member writes it,
-    // and only while they hold a confirmed booking of that task that is not being taken off.
-    match /plannerProgress/{id} {
-      allow get: if isOpsLeader() || (isOpsReader() && (resource == null || resource.data.memberId == tokenEmail()));
-      allow list: if isOpsLeader() || (isOpsReader() && resource.data.memberId == tokenEmail());
-      allow create, update: if isOpsReader() && plannerProgressValid(id);
-    }
-    function plannerProgressValid(id) {
-      let d = request.resource.data;
-      let b = get(/databases/$(database)/documents/plannerBookings/$(d.bookingId)).data;
-      return d.keys().hasOnly(['id', 'taskId', 'memberId', 'bookingId', 'status', 'updatedAt']) && d.keys().size() == 6 &&
-             d.memberId == tokenEmail() && d.id == id && id == d.memberId + '_' + d.taskId &&
-             d.status in ['todo', 'doing', 'done'] && d.updatedAt == request.time &&
-             b.memberId == tokenEmail() && b.visible == true && b.taskId == d.taskId && b.removal != 'approved';
-    }
     match /plannerDays/{id} {
       allow read: if isOpsLeader();
       allow create, update: if plannerWrite() &&
@@ -846,8 +831,16 @@ service cloud.firestore {
     // Deadline milestones. Effort stays on the tasks; cancelled ones are kept, not deleted.
     match /plannerDeliverables/{id} {
       allow read: if isOpsLeader();
-      allow create, update: if plannerWrite() && plannerDeliverableValid(id);
+      allow create, update: if plannerWrite() && plannerDeliverableValid(id) && plannerDeliveryOk(id);
       allow delete: if plannerWrite();
+    }
+    // Newly delivered: a trailer's flow (written first or together) must have approval and mix on its version.
+    // shortcut: a trailer that never had a flow document is only stopped by the app; rules cannot search its tasks.
+    function plannerDeliveryOk(id) {
+      let delivered = request.resource.data.delivered;
+      let flow = /databases/$(database)/documents/plannerTrailers/$(id);
+      return delivered == '' || (resource != null && resource.data.delivered == delivered) || !existsAfter(flow) ||
+             (getAfter(flow).data.approved == getAfter(flow).data.version && getAfter(flow).data.mixDone == getAfter(flow).data.version);
     }
     function plannerBlockValid(k) {
       return k is map && k.keys().hasOnly(['taskId', 'source', 'at', 'by', 'eta', 'status']) && k.keys().size() == 6 &&

@@ -65,12 +65,12 @@ describe('blockers', () => {
     const newer = save(b, reportBlocker(b, 'a', 'voice', block));
     expect(() => clearBlocker(newer, 'a', 'framelock')).toThrow('changed');
   });
-  it('lists every broken trailer file together with the reported blocker', () => {
+  it('a file note from an earlier build holds nothing; only a reported blocker suggests a replan', () => {
     const b = stuckBoard({
       tasks: [task('a', { kind: 'trailer' })],
       trailers: [{ id: 'a', version: 1, sent: 0, approved: 0, mixDone: 0, history: [], assets: { received: 'x', syncCut: 'cut', voice: 'aaf', framelock: '' } }],
     });
-    expect(stuck(b, listDeliverables(b).find(i => i.id === 'a')!).what).toEqual(['framelock', 'cut', 'aaf']);
+    expect(stuck(b, listDeliverables(b).find(i => i.id === 'a')!).what).toEqual(['framelock']);
   });
   it('cancel releases future hours only', () => {
     const b = board({ bookings: [booking('past', 'a', '2026-12-21'), booking('v', 'a', TODAY), booking('d', 'a', '2026-12-30', { state: 'draft' })] });

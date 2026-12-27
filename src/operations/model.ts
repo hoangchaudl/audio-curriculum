@@ -340,7 +340,9 @@ export const canSeeSection = (a: OpsAccess, type: ContentType, title?: OpsTitle)
 // Sound designers and audio engineers get no Training Program link. Presentation only.
 export const isCraftTitle = (title?: OpsTitle) => title === 'sound_designer' || title === 'audio_engineer';
 // The Resource Planner is the Audio Lead's alone for now. Menu and URL only: firestore.rules is unchanged.
-export const canSeePlanner = (email: string) => email === 'chau@story.co';
+export const canSeePlanner = (email: string) => email === 'chau@story.co'
+  // The demo account of `npm run preview:planner`; no build or real project has this flag.
+  || (import.meta.env?.VITE_FIREBASE_EMULATORS === 'true' && email === 'planner@preview.test');
 // Left out of the menu and Home for everyone. Their pages still open by URL, and the data stays
 // (the Naming Builder reads title assignments). Remove a type here to bring it back.
 export const HIDDEN_SECTIONS: ContentType[] = ['schedule', 'workshop', 'naming'];

@@ -285,3 +285,11 @@ describe('title history adapter', () => {
     expect(titlesPerGenre(experience)).toEqual({ Fantasy: 1, Romance: 1 });
   });
 });
+
+describe('Tracker stage names', () => {
+  it('only the Mix milestone and the Audio revision count as Audio hours', () => {
+    const rows = [['Stage'], ...['Mix Master', 'Mix / Master', 'Mixing Note', 'Audio Creative', 'Revise (Sound Designers)', 'Revise (Animators)'].map(x => [x])];
+    expect(readSnapshot(rows, 0, { stage: 0 }, [], '2026-12-28', 'mdy').map(r => (r.errors.includes('Unknown stage') ? '' : r.stage)))
+      .toEqual(['mix', 'mix', '', 'creative', 'revise', '']);
+  });
+});

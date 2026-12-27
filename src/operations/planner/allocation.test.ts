@@ -107,7 +107,7 @@ describe('capacity', () => {
     expect(of(plan, t).map(b => b.date)).toEqual([day_(3)]);
   });
   it('asks for a reason for the due date itself, and keeps unready assets out of saving', () => {
-    const due = task('One', 2), late = task('Two', 2, { assetsReady: false, label: 'T2' });
+    const due = task('One', 2), late = task('Two', 2, { assetsReady: false, label: 'T2', kind: 'episode' });
     const board = boardOf([member('an')], [due, late], [FRI]);
     const plan = autoAllocate(input(board));
     const ids = saveable(board, plan, [due.id, late.id]);

@@ -4,6 +4,9 @@ export type Trial = {
   name: string;
   pic: string;
   engineer: string;
+  producer: string;
+  animator: string;
+  voice: string;
   stage: 0 | 1 | 2 | 3;
   layout: number | null;
   animate: number | null;
@@ -15,6 +18,7 @@ export type Trial = {
   logged: number;
   blocker?: string;
   stale?: boolean;
+  mixStarted?: boolean;
   mixed?: boolean;
   revision?: number;
   paused?: boolean;
@@ -30,31 +34,39 @@ export function readiness(r: Trial, now: number) {
   const late = dueStart === null ? 0 : Math.max(0, now - dueStart);
   const status =
     r.stage === 3
-      ? "Đã giao"
+      ? "Delivered"
       : r.stale
-        ? "Cần đồng bộ"
+        ? "Needs Sync"
         : r.blocker
-          ? "Đang bị kẹt"
+          ? "Blocked"
           : r.stage === 2
             ? r.mixed
-              ? "Chờ giao"
-              : "Đã duyệt"
+              ? "Ready to Send"
+              : "Approved"
             : r.stage === 1
-              ? "Chờ Producer"
+              ? "Waiting for Producer"
               : observed
                 ? r.paused
-                  ? "Đã tạm dừng"
-                  : "Đã có log"
+                  ? "Paused"
+                  : "Time Logged"
                 : !r.pic
-                  ? "Thiếu PIC"
+                  ? "No Audio Creative"
                   : lock === null
-                    ? "Chờ hình"
+                    ? "Waiting for Picture"
                     : r.booking === null
-                      ? "Chưa xếp giờ"
+                      ? "No Hours Booked"
                       : late > 0
-                        ? "Cần hỏi PIC"
-                        : "Chưa tới ca";
+                        ? "Ask Audio Creative"
+                        : "Shift Not Started";
+  // As the Tracker ticks read: both = ready, one = in progress, neither = not started.
+  const ticks = Number(r.layout !== null) + Number(r.animate !== null);
+  // The two Audio steps, read the same way as Framelock.
+  const creative = r.stage > 0 ? "Done" : observed ? "WIP" : "Not Started" as "Done" | "WIP" | "Not Started";
+  const mix = r.stage === 3 || r.mixed ? "Done" : r.mixStarted ? "WIP" : "Not Started" as "Done" | "WIP" | "Not Started";
   return {
+    creative,
+    mix,
+    framelock: (["Not Started", "WIP", "Ready"] as const)[ticks],
     lock,
     status,
     late,

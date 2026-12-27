@@ -227,9 +227,12 @@ export interface Snapshot {
   memberIds: string[]; level: 'export' | 'manual'; rows: SnapshotRow[];
 }
 
+// Mix and Audio revisions are matched by exact name: "Mixing Note" and other teams' "Revise" are not Audio hours.
+const MIX_STAGES = ['mix', 'master', 'mix master', 'mix / master', 'mix/master'];
+const REVISE_STAGES = ['revise', 'revise sound', 'revise (sound designers)'];
 const stageOf = (s: string): Stage | undefined => {
-  const v = deaccent(s);
-  return v.startsWith('mix') || v.startsWith('master') ? 'mix' : STAGES.find(x => v.includes(x));
+  const v = deaccent(s).trim().replace(/\s+/g, ' ');
+  return MIX_STAGES.includes(v) ? 'mix' : REVISE_STAGES.includes(v) ? 'revise' : (['creative', 'internal'] as const).find(x => v.includes(x));
 };
 
 export const matchKey = (r: SnapshotRow) => r.externalId
