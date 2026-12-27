@@ -32,6 +32,7 @@ export interface Task {
   due: string; // YYYY-MM-DD, '' = unknown
   sheetDue: string; // what the deadline sheet says
   trackerDue: string; // a Tracker override seen in a snapshot wins over `due`
+  finalDue?: string; // Mix/Master only: the "[F]" date of the same name, set again on every read (withFinalDue)
   dueReason: string;
   assetsReady: boolean;
   version: number; // Creative delivery version
@@ -202,7 +203,38 @@ export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
 export const allocated = (board: Board, taskId: string, ignore?: string) =>
   board.bookings.filter(b => b.taskId === taskId && active(b) && b.id !== ignore).reduce((s, b) => s + b.minutes, 0);
 export const remaining = (board: Board, task: Task) => Math.max(0, task.estimatedMinutes - allocated(board, task.id));
-export const effectiveDue = (task: Task) => task.trackerDue || task.due;
+export const effectiveDue = (task: Task) => task.trackerDue || (task.dueReason ? task.due : task.finalDue || task.due);
+
+export const dueSource = (task: Task) =>
+  task.trackerDue ? 'Tracker override' : !effectiveDue(task) ? 'Unknown'
+  : !task.dueReason && task.finalDue ? 'Launch Calendar [F]' : task.due === task.sheetDue ? 'Deadline sheet' : 'Set by hand';
+
+// "E10" is ["10"]; "4-6" is ["4","5","6"]; "4&5" is ["4","5"]. Anything else ("T4B") is compared whole.
+const episodes = (label: string): string[] => {
+  if (!/^\s*E?\d+(\s*[-&,]\s*E?\d+)*\s*$/i.test(label)) return [slug(label)];
+  return label.split(/[&,]/).flatMap(part => {
+    const n = part.match(/\d+/g)!.map(Number), from = Math.min(...n), to = Math.max(...n);
+    // A span this wide is a typo, not a batch: keep only the numbers written.
+    return (to - from > 100 ? n : Array.from({ length: to - from + 1 }, (_, i) => from + i)).map(String);
+  });
+};
+
+// A Mix/Master task is due on the "[F]" delivery of the same title that covers its episode;
+// where several do, the earliest. Any stored finalDue is dropped first, so none goes stale.
+export const withFinalDue = (tasks: Task[], deliverables: Deliverable[]): Task[] => {
+  const finals = new Map<string, string>();
+  for (const d of deliverables) {
+    if (d.cancelled || !d.due || d.milestone.trim().toUpperCase() !== 'F') continue;
+    for (const e of episodes(d.label)) {
+      const key = `${slug(d.title)}|${e}`;
+      if (!finals.has(key) || d.due < finals.get(key)!) finals.set(key, d.due);
+    }
+  }
+  return tasks.map(({ finalDue: _old, ...t }) => {
+    const due = t.stage === 'mix' ? episodes(t.label).map(e => finals.get(`${slug(t.title)}|${e}`)).filter(Boolean).sort()[0] : undefined;
+    return due ? { ...t, finalDue: due } : t;
+  });
+};
 
 export const creativeOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'creative');
