@@ -145,7 +145,7 @@ export const HomePage: React.FC<{ access: OpsAccess; content: ContentState; name
   // Members get the links from published schedules and resources up front.
   const quickLinks = published.filter(c => c.type === 'schedule' || c.type === 'resource').sort(byUpdatedDesc)
     .flatMap(c => (c.links ?? []).filter(l => isHttpUrl(l.url)).map(l => ({ ...l, from: c.title }))).slice(0, 6);
-  const first = name?.split(/\s+/)[0];
+  const first = name?.trim().split(/\s+/).pop(); // Vietnamese order: the given name is last
   const hero = editor && drafts.length
     ? { title: t(drafts.length === 1 ? '{count} draft is waiting for review' : '{count} drafts are waiting for review', { count: drafts.length }), body: drafts.slice(0, 3).map(d => d.title).join(', ') + (access === 'admin' ? t('. Publish them so the team works from one version.') : t('. An admin publishes them.')), action: { label: t('Open the latest draft'), href: itemHash(drafts[0]) } }
     : recent[0]

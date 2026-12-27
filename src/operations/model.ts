@@ -10,7 +10,7 @@ export type OpsAccess = OpsRole | 'none';
 export type OpsTitle = 'sound_designer' | 'audio_engineer' | 'leadership' | 'story_producer';
 export const OPS_TITLES: OpsTitle[] = ['sound_designer', 'audio_engineer', 'leadership', 'story_producer'];
 export const OPS_TITLE_LABEL: Record<OpsTitle, string> = {
-  sound_designer: 'Sound Designer', audio_engineer: 'Audio Engineer', leadership: 'Leadership', story_producer: 'Story Producer',
+  sound_designer: 'Sound Designer', audio_engineer: 'Audio Engineer', leadership: 'Audio Lead', story_producer: 'Story Producer',
 };
 
 // operationsMembers/{lowercased email}. Admin-managed; see firestore.rules.

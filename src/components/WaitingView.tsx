@@ -37,7 +37,7 @@ export const WaitingView: React.FC = () => {
     <main className="flex-1 flex items-center justify-center p-6 bg-page overflow-y-auto">
       <div className="bg-surface rounded-2xl p-8 md:p-10 border border-gray-100 shadow-sm max-w-lg text-center space-y-4">
         <p className="text-5xl" aria-hidden="true">🎧</p>
-        <h2 className="text-2xl font-bold text-brand">You're in{currentUser?.name ? `, ${currentUser.name.split(' ')[0]}` : ''}!</h2>
+        <h2 className="text-2xl font-bold text-brand">You're in{currentUser?.name ? `, ${currentUser.name.trim().split(/\s+/).pop()}` : ''}!</h2>
         <p className="text-sm text-gray-600">
           Your account is ready. A coordinator will add you to the StoryCo Audio Training Program and set your start date and reviewers -
           this page switches to your program as soon as they do.
