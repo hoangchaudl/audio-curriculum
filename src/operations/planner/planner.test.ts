@@ -123,6 +123,8 @@ describe('mix handoff', () => {
     expect(handoffReady(b, task())).toBe(false);
     expect(handoffReady(apply(b, [putTask({ ...c(), completedAt: WED })]), task())).toBe(false); // delivered, but the client has not approved
     b = apply(b, [putTask({ ...c(), handoffVersion: 1 })]);
+    expect(handoffReady(b, task())).toBe(false); // a trailer needs the recorded Producer approval
+    b = { ...b, trailers: [{ id: c().deliverableId, version: 1, sent: 1, approved: 1, mixDone: 0, history: [] }] };
     expect(handoffReady(b, task())).toBe(true);
     b = apply(b, [putTask({ ...c(), version: 2 })]);
     expect(handoffReady(b, task())).toBe(false);
@@ -146,7 +148,7 @@ describe('review and Tracker queue', () => {
     expect(pendingChanges(b)).toHaveLength(2);
     expect(allocated(b, creative)).toBe(240); // not double counted
     b = apply(b, approve(b, pendingChanges(b).map(x => x.id)));
-    expect(formatChanges(trackerQueue(b), b.people)).toContain('REMOVE\tAn Test');
+    expect(formatChanges(b, trackerQueue(b))).toContain('REMOVE\tAn Test');
     b = apply(b, markEntered(b, [oldId]));
     expect(b.bookings).toHaveLength(1);
   });

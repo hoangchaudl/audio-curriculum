@@ -10,10 +10,12 @@ import { Banner } from '../pages';
 import { Undo, commit, undoWrites, useBoard } from './data';
 import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
-  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mondayOf, pendingChanges,
+  PROGRESS_LABEL, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
   holidayOn,
 } from './model';
+import { SelfQcContext, TrailerPanel } from './TrailerPanel';
+import { selfQcOf } from './selfQc';
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
 import { useLibrary } from './libraryData';
@@ -21,7 +23,8 @@ import type { Candidate } from './matching';
 import { SuggestDialog } from './SuggestDialog';
 import { AutoAllocate, Ghost, ghostStyle } from './AutoAllocate';
 import { AllocateDialog, DeadlineImport, PTO_STRIPES, PersonDialog, ReviewDialog, SnapshotImport, StudioOffDialog, TaskDialog, Menu } from './dialogs';
-import { LogDialog, LogSummary } from './TimeLogs';
+import { LogSummary } from './TimeLogs';
+import { MyTasks } from './MyTasks';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
 import { TimelineTab } from './TimelineTab';
@@ -36,7 +39,7 @@ type Open =
   | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' } | { kind: 'studio' };
 
 const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
-const STAGE_COLOR: Record<string, string> = {
+export const STAGE_COLOR: Record<string, string> = {
   creative: 'bg-blue-500/15 text-blue-800 dark:text-blue-200 border-blue-500',
   mix: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-500',
   revise: 'bg-purple-500/15 text-purple-800 dark:text-purple-200 border-purple-500',
@@ -57,16 +60,16 @@ export const PlannerPage: React.FC<{ uid: string; email: string; access: OpsAcce
   if (data.error) return <Banner tone="error">{t(data.error)}</Banner>;
   if (!data.loaded) return <p role="status" className="text-sm text-gray-400 font-bold">{t('Loading…')}</p>;
   return planner
-    ? <PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} />
-    : <MySchedule bookings={data.board.bookings} logs={data.logs} email={email} />;
+    ? <SelfQcContext.Provider value={selfQcOf(titles)}><PlannerBoard {...data} uid={uid} email={email} titles={titles.filter(c => c.type === 'naming' && c.status === 'published')} /></SelfQcContext.Provider>
+    : <MyTasks bookings={data.board.bookings} logs={data.logs} progress={data.board.progress ?? []} email={email} />;
 };
 
-const useWeek = () => {
+export const useWeek = () => {
   const [monday, setMonday] = useState(() => mondayOf(todayInVietnam()));
   return { monday, move: (n: number) => setMonday(m => addDays(m, n * 7)), today: () => setMonday(mondayOf(todayInVietnam())), show: (date: string) => setMonday(mondayOf(date)) };
 };
 
-const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
+export const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
   const t = useT();
   return (
     <div className="flex items-center gap-2">
@@ -74,66 +77,6 @@ const WeekNav: React.FC<{ week: ReturnType<typeof useWeek> }> = ({ week }) => {
       <button onClick={week.today} className={secondaryBtn}>{t('Today')}</button>
       <button onClick={() => week.move(1)} aria-label={t('Next week')} className={secondaryBtn}><ChevronRight className="w-4 h-4" /></button>
       <b className="text-sm text-gray-800 whitespace-nowrap">{shortDay(week.monday)} – {shortDay(addDays(week.monday, 6))} · {addDays(week.monday, 6).slice(0, 4)}</b>
-    </div>
-  );
-};
-
-export const MySchedule: React.FC<{ bookings: Booking[]; logs: TimeLog[]; email: string }> = ({ bookings, logs, email }) => {
-  const t = useT();
-  const week = useWeek();
-  const [logging, setLogging] = useState<{ booking?: Booking; log?: TimeLog } | null>(null);
-  // Sessions worked this week or on this week's bookings, so every one stays editable,
-  // including work done ahead of the booked day or on a booking since moved.
-  const inWeek = (date: string) => date >= week.monday && date <= addDays(week.monday, 6);
-  const shownIds = new Set(bookings.filter(b => inWeek(b.date)).map(b => b.id));
-  const weekLogs = logs.filter(l => inWeek(l.workDate) || shownIds.has(l.bookingId))
-    .sort((a, b) => a.workDate.localeCompare(b.workDate) || a.title.localeCompare(b.title));
-  const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => !isWeekend(d) || bookings.some(b => b.date === d));
-  return (
-    <div className="space-y-4">
-      <header className="space-y-1">
-        <h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t('My schedule')}</h1>
-        <p className="text-sm text-gray-600">{t('Only your confirmed bookings and internal work. Official production bookings live on the Production Tracker.')}</p>
-      </header>
-      <WeekNav week={week} />
-      {days.map(date => {
-        const mine = bookings.filter(b => b.date === date);
-        return (
-          <section key={date} className={card}>
-            <h2 className="text-sm font-bold text-gray-800">{shortDay(date)}</h2>
-            {mine.length === 0 ? <p className="text-sm text-gray-500 mt-1">{t('Nothing confirmed.')}</p> : (
-              <ul className="mt-2 space-y-1.5">
-                {mine.map(b => {
-                  const logged = loggedMinutes(logs.filter(l => l.bookingId === b.id));
-                  return (
-                    <li key={b.id} className={`rounded-xl border px-3 py-2 text-sm flex flex-wrap items-center gap-2 ${STAGE_COLOR[b.stage]}`}>
-                      <span className="mr-auto">
-                        <b>{b.title} {b.label}</b> · {t(STAGE_LABEL[b.stage])} · {hours(b.minutes)} · {t(STATE_LABEL[b.state])}
-                        <span className="block text-xs">{logged === null ? t('Not logged') : t('Logged {hours}', { hours: hours(logged) })}</span>
-                      </span>
-                      {b.visible && <button onClick={() => setLogging({ booking: b })} className={secondaryBtn}>{t('Log time')}</button>}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-      {weekLogs.length > 0 && (
-        <section className={card}>
-          <h2 className="text-sm font-bold text-gray-800">{t('My logged time')}</h2>
-          <ul className="mt-2 space-y-1.5">
-            {weekLogs.map(l => (
-              <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm">
-                <span className="mr-auto">{shortDay(l.workDate)} · <b>{l.title} {l.label}</b> · {t(STAGE_LABEL[l.stage])} · {hours(l.minutes)} · {t(l.type === 'revision' ? 'Revision' : 'Production')}</span>
-                <button onClick={() => setLogging({ log: l })} className="font-semibold underline">{t('Edit')}</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {logging && <LogDialog {...logging} email={email} onClose={() => setLogging(null)} />}
     </div>
   );
 };
@@ -158,8 +101,10 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [auto, setAuto] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [tab, setTab] = useState<'timeline' | 'schedule' | 'forecast' | 'spock'>('timeline');
+  const [tab, setTab] = useState<'timeline' | 'schedule' | 'mine' | 'forecast' | 'spock'>('timeline');
   const spock = useSpockConfig();
+  const [person, setViewing] = useState('');
+  const viewing = person || board.people[0]?.id || '';
   const [attendanceNote, setAttendanceNote] = useState<Awaited<ReturnType<typeof refreshAttendance>>>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -238,7 +183,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       </header>
 
       <nav className="flex gap-1 border-b" aria-label={t('Planner views')}>
-        {([['timeline', 'Timeline'], ['schedule', 'Schedule Board'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
+        {([['timeline', 'Timeline'], ['schedule', 'Schedule Board'], ['mine', 'My Tasks'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
@@ -247,6 +192,14 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {spock.error && <Banner tone="error">{t(spock.error)}</Banner>}
       {attendanceNote && <Banner>{t(attendanceNote.text, attendanceNote.values)}</Banner>}
       {tab === 'spock' && <SpockSync board={board} config={spock.config} email={email} run={run} busy={busy} />}
+      {tab === 'mine' && <>
+        {/* What one member sees. Read only: progress and time are theirs to write. */}
+        <select aria-label={t('Person')} value={viewing} onChange={e => setViewing(e.target.value)} className={`${input} !w-auto`}>
+          {board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <MyTasks readOnly email={viewing} bookings={board.bookings.filter(b => b.memberId === viewing && b.visible)}
+          logs={logs.filter(l => l.memberId === viewing)} progress={(board.progress ?? []).filter(x => x.memberId === viewing)} />
+      </>}
       {tab === 'forecast' && <ForecastTab board={board} logs={logs} />}
       {tab === 'timeline' && <TimelineTab board={board} run={run} busy={busy} email={email}
         onBooking={b => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
@@ -300,7 +253,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 <h2 className="text-xs font-bold text-gray-700 uppercase tracking-wide">{t(label)} ({items.length})</h2>
                 <ul className="mt-1.5 space-y-1.5">
                   {items.map(({ task }) => (
-                    <TaskCard key={task.id} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
+                    <TaskCard key={task.id} email={email} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
                       onEdit={() => setOpen({ kind: 'task', taskId: task.id })}
                       onSuggest={() => { setSelected(task.id); setOpen({ kind: 'suggest', taskId: task.id }); }} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
                   ))}
@@ -313,8 +266,11 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
               <summary className="cursor-pointer text-xs font-bold text-gray-700">{t('Completed')} ({board.tasks.filter(x => x.completedAt).length})</summary>
               <ul className="mt-1 space-y-1 text-xs">
                 {board.tasks.filter(x => x.completedAt).map(x => (
-                  <li key={x.id} className="flex gap-2"><span className="mr-auto">{x.title} {x.label} · {t(STAGE_LABEL[x.stage])}</span>
-                    <button className="font-semibold underline" disabled={busy} onClick={() => run('Reopen task', b => [putTask({ ...b.tasks.find(y => y.id === x.id)!, completedAt: '' })])}>{t('Reopen')}</button></li>
+                  <li key={x.id} className="flex flex-wrap gap-2"><span className="mr-auto">{x.title} {x.label} · {t(STAGE_LABEL[x.stage])}</span>
+                    {/* A trailer goes back through its stages: a reason, and a new version if the Creative changes. */}
+                    {x.kind !== 'trailer' || (x.stage !== 'creative' && x.stage !== 'mix')
+                      ? <button className="font-semibold underline" disabled={busy} onClick={() => run('Reopen task', b => [putTask({ ...b.tasks.find(y => y.id === x.id)!, completedAt: '' })])}>{t('Reopen')}</button>
+                      : x.stage === 'creative' && <div className="basis-full"><TrailerPanel board={board} id={x.deliverableId} run={run} busy={busy} email={email} /></div>}</li>
                 ))}
               </ul>
             </details>
@@ -385,6 +341,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                               <span className="block font-bold truncate">{b.locked && <Lock aria-label={t('Locked')} className="w-3 h-3 inline mr-0.5" />}{b.title} {b.label}</span>
                               <span className="block">{board.tasks.find(x => x.id === b.taskId)?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}</span>
                               <span className="block opacity-80">{b.scope === 'internal' ? `${t('Internal work')} · ` : ''}{t(b.removal ? 'To be removed' : STATE_LABEL[b.state])}</span>
+                              {board.progress?.filter(x => x.memberId === b.memberId && x.taskId === b.taskId).map(x => <span key={x.id} className="block font-semibold">{t(PROGRESS_LABEL[x.status])}</span>)}
                               {conflictIds.has(b.id) && <span className={`${chip} bg-rose text-ember`}>{t('Conflict')}</span>}
                             </button>
                           ))}
@@ -437,13 +394,14 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 const TaskCard: React.FC<{
   board: Board; task: Task; selected: boolean; busy: boolean; run: Run;
   onSelect: () => void; onEdit: () => void; onSuggest: () => void; onDrag: (e: React.DragEvent) => void;
-  picked: boolean; onPick?: () => void;
-}> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
+  picked: boolean; onPick?: () => void; email: string;
+}> = ({ email, board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
   const t = useT();
   const due = effectiveDue(task);
   const left = remaining(board, task);
   const warnings = taskWarnings(board, task);
   const creative = task.stage === 'mix' ? creativeOf(board, task) : undefined;
+  const trailer = task.kind === 'trailer' && (task.stage === 'creative' || task.stage === 'mix');
   const change = (label: string, patch: Partial<Task>) => run(label, b => [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...patch })]);
   return (
     <li className={`relative rounded-xl border p-2.5 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
@@ -456,15 +414,16 @@ const TaskCard: React.FC<{
         {task.actualMinutes !== null && <span className="block">{t('Logged {hours}', { hours: hours(task.actualMinutes) })}</span>}
         {creative && (handoffReady(board, task)
           ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 text-white font-semibold px-2 py-0.5"><Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />{t('Ready to mix')}</span>
-          : <span className="flex items-center gap-1 opacity-80"><Hourglass className="w-3 h-3 flex-shrink-0" aria-hidden="true" />{t(creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative')}</span>)}
+          : <span className="flex items-center gap-1 opacity-80"><Hourglass className="w-3 h-3 flex-shrink-0" aria-hidden="true" />{t(trailer ? 'Waiting for Producer approval' : creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative')}</span>)}
         {warnings.map(w => <span key={w} className="block text-ember font-semibold">⚠ {t(w)}</span>)}
       </button>
       {/* After the card button so it sits on top of it; negative margin keeps the tap area large. */}
       {onPick && <label className="absolute top-1 right-1 p-1.5 cursor-pointer"><input type="checkbox" className="block w-4 h-4 accent-brand" checked={picked} onChange={onPick} aria-label={t('Select {name} for Auto Allocate', { name: `${task.title} ${task.label} ${t(STAGE_LABEL[task.stage])}` })} /></label>}
       {selected && <div className="grid grid-cols-[1fr_auto] gap-1.5 mt-2 pt-2 border-t border-current/20">
         {left > 0 && <button onClick={onSuggest} className={`${cardBtn} col-span-2 !bg-brand !border-brand !text-white`}>{t('Suggest PIC')}</button>}
-        {creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
-        <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>
+        {!trailer && creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
+        {trailer ? <div className="col-span-2 rounded-lg bg-surface text-gray-800 p-2"><TrailerPanel board={board} id={task.deliverableId} run={run} busy={busy} email={email} /></div>
+          : <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>}
         <button onClick={onEdit} title={t('Edit')} aria-label={t('Edit')} className={`${cardBtn} !px-2.5`}><Pencil className={btnIcon} aria-hidden="true" /></button>
       </div>}
     </li>

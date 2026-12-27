@@ -253,7 +253,8 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
           </Field>
         )}
         {task?.sheet && <p className="text-xs text-gray-600">{t('From the sheet')}: {([['External CR1', task.sheet.externalCr1], ['Final', task.sheet.final], ['Voice Ready', task.sheet.voiceReady], ['Delivery Batch', task.sheet.batch], ['Pod', task.sheet.pod]] as const).filter(x => x[1]).map(([k, v]) => `${t(k)} ${v}`).join(' · ')}</p>}
-        {task?.stage === 'creative' && <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.assetsReady} onChange={e => set({ assetsReady: e.target.checked })} />{t('Assets are ready')}</label>}
+        {/* A trailer's readiness comes from its asset package, in the trailer steps. */}
+        {task?.stage === 'creative' && task.kind !== 'trailer' && <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.assetsReady} onChange={e => set({ assetsReady: e.target.checked })} />{t('Assets are ready')}</label>}
         {!task && f.stage === 'creative' && !mixExists && <>
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t('Also create the Mix/Master task')}</label>
           {f.mix && <Field label={t('Mix/Master estimate (hours)')}><input type="number" min={0.25} step={0.25} value={f.mixHours} onChange={e => set({ mixHours: e.target.value })} className={input} /></Field>}
@@ -487,7 +488,7 @@ export const ReviewDialog: React.FC<Common & { latest?: Snapshot }> = ({ board, 
   const line = (b: Booking) => `${name(b.memberId)} · ${b.date} · ${t(STAGE_LABEL[b.stage])} · ${hours(b.minutes)}`;
   const byTask = [...new Set(pending.map(b => b.taskId))].map(id => pending.filter(b => b.taskId === id));
   const copy = async () => {
-    const text = formatChanges(queue, board.people);
+    const text = formatChanges(board, queue);
     try { await navigator.clipboard.writeText(text); setCopied('Copied.'); } catch { setCopied(text); }
   };
   return (

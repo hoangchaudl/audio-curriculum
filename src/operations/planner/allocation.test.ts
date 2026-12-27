@@ -159,7 +159,7 @@ describe('Creative → Mix and engineers', () => {
     const plan = autoAllocate(input(board, { taskIds: [m.id] }));
     expect(plan.blocks).toEqual([]);
     expect(statusOf(plan, m).blockers[0][0]).toContain('Creative is not fully planned');
-    const handed = { ...board, tasks: [{ ...c, handoffVersion: 1 }, m] };
+    const handed = { ...board, tasks: [{ ...c, handoffVersion: 1 }, m], trailers: [{ id: c.deliverableId, version: 1, sent: 1, approved: 1, mixDone: 0, history: [] }] };
     expect(autoAllocate(input(handed, { taskIds: [m.id] })).blocks[0].tentative).toBe(false);
     // A new Creative version after handoff makes it tentative again.
     const changed = { ...board, tasks: [{ ...c, handoffVersion: 1, version: 2 }, m], bookings: [booking('b', 'an', MON, 6, { taskId: c.id })] };

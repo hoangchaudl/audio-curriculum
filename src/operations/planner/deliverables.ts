@@ -2,7 +2,7 @@
 // A deliverable is every task sharing a deliverableId, plus an optional plannerDeliverables
 // document for the milestone facts. Scheduled hours never count as completed work.
 import {
-  Board, Booking, Deliverable, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, effectiveDue, isWeekend, newId, putTask, slug,
+  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
 } from './model.js';
 
 export interface Item extends Deliverable { tasks: Task[]; stored: boolean }
@@ -19,7 +19,8 @@ export const listDeliverables = (board: Board): Item[] => {
     const derived: Deliverable = {
       id, titleId: first?.titleId ?? '', title: first?.title ?? '', label: first?.label ?? '', milestone: '',
       due: tasks.map(effectiveDue).sort().pop() ?? '', dueTime: '', ownerId: '', priority: '',
-      delivered: tasks.length && tasks.every(t => t.completedAt) ? tasks.map(t => t.completedAt!).sort().pop()! : '',
+      // Finished trailer tasks do not mean the client received it.
+      delivered: tasks.length && tasks.every(t => t.completedAt && t.kind !== 'trailer') ? tasks.map(t => t.completedAt!).sort().pop()! : '',
       cancelled: false, prerequisiteId: '', blocker: '', notes: '', link: '',
     };
     const d = stored ?? derived;
@@ -38,13 +39,13 @@ export interface Line { task: Task; memberId: string; scheduled: number; remaini
 export type HealthKey = 'delivered' | 'overdue' | 'blocked' | 'risk' | 'allocate' | 'unestimated' | 'ontrack';
 // tone = the app's status pill: tinted fill with dark text (see STATUS_BADGE).
 export const HEALTH: Record<HealthKey, { label: string; tone: string }> = {
-  ontrack: { label: 'On track', tone: 'bg-go/20 text-leaf' },
-  allocate: { label: 'Needs allocation', tone: 'bg-amber-500/20 text-amber-800 dark:text-amber-200' },
-  risk: { label: 'At risk', tone: 'bg-warm/20 text-ember' },
+  ontrack: { label: 'On Track', tone: 'bg-go/20 text-leaf' },
+  allocate: { label: 'Needs Allocation', tone: 'bg-amber-500/20 text-amber-800 dark:text-amber-200' },
+  risk: { label: 'At Risk', tone: 'bg-warm/20 text-ember' },
   overdue: { label: 'Overdue', tone: 'bg-warm text-white' },
   blocked: { label: 'Blocked', tone: 'bg-purple-500/15 text-purple-700 dark:text-purple-300' },
   delivered: { label: 'Delivered', tone: 'bg-sky text-navy' },
-  unestimated: { label: 'Not estimated', tone: 'bg-gray-100 text-gray-500' },
+  unestimated: { label: 'Not Estimated', tone: 'bg-gray-100 text-gray-500' },
 };
 export interface Health { key: HealthKey; missing: number; reasons: [string, Record<string, string | number>?][]; lines: Line[] }
 
@@ -74,7 +75,7 @@ export const health = (board: Board, item: Item, today: string, all: Item[] = li
     if (h.key !== 'ontrack') return done('blocked', [['Waiting for {name}', { name: itemName(before) }]]);
   }
   if (!item.tasks.length) return done('unestimated');
-  if (!item.due) return done('unestimated', [['No due date']]);
+  if (!item.due) return done('unestimated', [['No Due Date']]);
   const ids = new Set(item.tasks.map(t => t.id)), mine = live(board, ids);
   const reasons: Health['reasons'] = [];
   if (missing && mine.some(b => b.date > item.due)) reasons.push(['Hours are booked after the deadline']);
@@ -139,7 +140,8 @@ export const newDeliverableId = (title: string, label: string, milestone: string
 
 // Save the milestone, add the new effort lines as tasks, and carry a changed deadline onto its
 // tasks so capacity, forecast and Auto Allocate read the same date. Bookings are never moved.
-export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = []): Write[] => {
+// `kind` is what a person chose; without it existing tasks keep theirs.
+export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = [], kind?: Kind): Write[] => {
   if (!slug(d.title)) throw new PlanError('Add a title.');
   if (d.link && !d.link.startsWith('https://')) throw new PlanError('The link must start with https://');
   const all = listDeliverables(board);
@@ -147,18 +149,34 @@ export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = []
   const old = all.find(x => x.id === d.id);
   const tasks = old?.tasks ?? [];
   const writes: Write[] = [{ col: 'plannerDeliverables', id: d.id, data: { ...d, titleId: d.titleId || slug(d.title) } }];
-  if (d.due !== (old?.due ?? '')) for (const t of tasks) writes.push(putTask({ ...t, due: d.due, dueReason: 'Deliverable deadline changed', ...(t.trackerDue ? { trackerDue: d.due } : {}) }));
+  const nextKind = kind ?? tasks[0]?.kind ?? 'episode';
+  const blocked = d.delivered && d.delivered !== old?.delivered ? deliveryBlock(board, d.id) : '';
+  if (blocked) throw new PlanError(blocked);
+  // A changed deadline moves only the tasks it is the deadline of: a Creative review date (CR1) never
+  // moves the Mix, an "[F]" date keeps deciding the Mix, and a Tracker override is never rewritten.
+  const moved = d.due !== (old?.due ?? '');
+  const milestone = d.milestone.trim().toUpperCase();
+  const hasFinal = new Set(withFinalDue(tasks, board.deliverables ?? []).filter(t => t.finalDue).map(t => t.id));
+  const follows = (t: Task) => t.stage !== 'mix' || milestone === 'F' || (!/CR\d/.test(milestone.replace(/\s/g, '')) && !hasFinal.has(t.id));
+  for (const t of tasks) {
+    const due = moved && follows(t) ? { due: d.due, dueReason: milestone === 'F' && t.stage === 'mix' ? '' : 'Deliverable deadline changed' } : null;
+    if (due || (kind && t.kind !== kind)) writes.push(putTask({ ...t, ...due, kind: nextKind }));
+  }
   const ids = new Set(board.tasks.map(t => t.id));
   for (const e of add) {
     if (!(e.minutes > 0) || e.minutes % 15) throw new PlanError('Hours must be positive, in 15 minute steps.');
     const category = e.category.trim();
     const id = [d.id, e.stage, ...(category ? [slug(category)] : [])].join('.');
+    const titleId = d.titleId || slug(d.title);
     if (ids.has(id)) throw new PlanError('These tasks already exist.');
+    // The deadline sheet or an earlier milestone may already hold this trailer's work.
+    if (nextKind === 'trailer' && slug(d.label) && board.tasks.some(t => t.kind === 'trailer' && t.deliverableId !== d.id && t.stage === e.stage && t.titleId === titleId && slug(t.label) === slug(d.label)))
+      throw new PlanError('This trailer already has a task for this stage.');
     ids.add(id);
     writes.push(putTask({
-      id, title: d.title, titleId: d.titleId || slug(d.title), kind: tasks[0]?.kind ?? 'episode', label: d.label, deliverableId: d.id, stage: e.stage,
+      id, title: d.title, titleId, kind: nextKind, label: d.label, deliverableId: d.id, stage: e.stage,
       scope: 'production', estimatedMinutes: e.minutes, baselineMinutes: e.minutes, actualMinutes: null, due: d.due, sheetDue: '', trackerDue: '', dueReason: '',
-      assetsReady: true, version: 1, handoffVersion: 0, genreTags: tasks[0]?.genreTags ?? [], ...(category ? { category } : {}),
+      assetsReady: nextKind !== 'trailer' || e.stage !== 'creative', version: 1, handoffVersion: 0, genreTags: tasks[0]?.genreTags ?? [], ...(category ? { category } : {}),
     }));
   }
   return writes;
@@ -168,9 +186,13 @@ export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = []
 export const closeDeliverable = (board: Board, item: Item, patch: Partial<Deliverable>, today: string): Write[] => {
   const next = { ...doc(item), ...patch };
   const closed = !!next.delivered || next.cancelled;
+  const blocked = next.delivered && !item.delivered ? deliveryBlock(board, item.id) : '';
+  if (blocked) throw new PlanError(blocked);
+  // A trailer's tasks are completed by its process steps, so sending or reopening leaves them alone.
+  const keepTasks = isTrailer(board, item.id) && next.cancelled === item.cancelled;
   return [
     { col: 'plannerDeliverables', id: item.id, data: next },
-    ...board.tasks.filter(t => t.deliverableId === item.id && t.stage !== 'internal' && !!t.completedAt !== closed)
+    ...(keepTasks ? [] : board.tasks).filter(t => t.deliverableId === item.id && t.stage !== 'internal' && !!t.completedAt !== closed)
       .map(t => putTask({ ...t, completedAt: closed ? today : '' })),
   ];
 };

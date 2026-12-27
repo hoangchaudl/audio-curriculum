@@ -1,16 +1,19 @@
 // Delivery schedule: deadlines on top, each person's bookings below, on one shared date axis.
 // Reads and writes the same tasks and bookings as the Schedule Board.
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, HelpCircle, List, Lock, UserX } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, HelpCircle, List, Lock, UserX, X } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useLanguage, useT } from '../language';
 import {
-  Board, Booking, Deliverable, STAGES, STAGE_LABEL, Stage, addDays, dayId, dayLoad, deaccent, holidayOn, hours, isWeekend, mondayOf, remaining, todayInVietnam,
+  Board, Booking, Deliverable, KINDS, KIND_LABEL, Kind, STAGES, STAGE_LABEL, Stage, addDays, dayId, dayLoad, deaccent, holidayOn, hours, isTrailer, isWeekend, mondayOf, remaining, todayInVietnam,
 } from './model';
+import { BlockerPanel, quietBtn } from './BlockerPanel';
+import { cancelDeliverable, stuck } from './blocker';
 import { Effort, HEALTH, Health, HealthKey, Item, closeDeliverable, health, itemName, listDeliverables, newDeliverableId, relatedBookings, saveDeliverable, suggest, toDoc } from './deliverables';
 import { Dialog, Field, Menu, PTO_STRIPES } from './dialogs';
 import type { Run } from './Planner';
 import { LaunchSync } from './LaunchSync';
+import { TrailerPanel } from './TrailerPanel';
 
 const COLORS = [
   'border-l-blue-500 bg-blue-500/12', 'border-l-emerald-500 bg-emerald-500/12', 'border-l-purple-500 bg-purple-500/12',
@@ -21,7 +24,6 @@ const dm = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
 const DAY = 172, WEEKEND = 72, WEEK = DAY * 5 + WEEKEND * 2; // column widths in px
 const chipBtn = 'block w-full text-left rounded-md border-l-[3px] px-2 py-1 mt-1 text-xs';
 const link = 'font-semibold underline';
-const BLOCKERS = ['Waiting for framelock', 'Waiting for voice timeline or AAF', 'Waiting for replacement WAV files', 'Waiting for producer feedback', 'Waiting for revision notes'];
 
 const HEALTH_ICON = { ontrack: Check, allocate: Clock, risk: AlertTriangle, overdue: AlertCircle, blocked: Lock, delivered: CheckCheck, unestimated: HelpCircle };
 const HealthBadge: React.FC<{ k: HealthKey }> = ({ k }) => {
@@ -268,10 +270,10 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
       </div>
 
       {all.some(i => !i.due) && (
-        <p className="text-xs text-gray-600">{t('No due date')}: {all.filter(i => !i.due && matches(i)).map(i => <button key={i.id} className={`${link} mr-2`} onClick={() => setSelected(i.id)}>{itemName(i)}</button>)}</p>
+        <p className="text-xs text-gray-600">{t('No Due Date')}: {all.filter(i => !i.due && matches(i)).map(i => <button key={i.id} className={`${link} mr-2`} onClick={() => setSelected(i.id)}>{itemName(i)}</button>)}</p>
       )}
 
-      {sel ? <Detail board={board} item={sel} all={all} h={healthById.get(sel.id)!} run={run} busy={busy} today={today}
+      {sel ? <Detail email={email} board={board} item={sel} all={all} h={healthById.get(sel.id)!} run={run} busy={busy} today={today}
         inRange={view.includes(sel.due)} onShow={() => show(mondayOf(sel.due))} onClose={() => setSelected('')}
         onEdit={() => setEditing({ item: sel })} onCopy={() => setEditing({ item: sel, copy: true })}
         onAdd={() => setAdding({ itemId: sel.id })} onAllocate={onAllocate} />
@@ -280,7 +282,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
       {syncing && <LaunchSync board={board} run={run} busy={busy} onClose={() => setSyncing(false)} />}
       {editing && <DeliverableDialog board={board} all={all} {...editing} run={run} busy={busy} onClose={() => setEditing(null)} onSaved={setSelected} />}
       {adding && (
-        <Dialog title={t('Add work')} onClose={() => setAdding(null)} error="">
+        <Dialog title={t('Add Work')} onClose={() => setAdding(null)} error="">
           <ul className="space-y-1 max-h-72 overflow-auto">
             {board.tasks.filter(x => !x.completedAt && remaining(board, x) > 0 && (!adding.itemId || x.deliverableId === adding.itemId)).map(x => (
               <li key={x.id}><button className={`${chipBtn} ${x.stage === 'internal' ? 'border-l-amber-500 bg-amber-500/10' : colorOf(x.titleId)}`}
@@ -299,54 +301,73 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
 
 const Detail: React.FC<{
   board: Board; item: Item; all: Item[]; h: Health; run: Run; busy: boolean; today: string; inRange: boolean;
-  onShow: () => void; onClose: () => void; onEdit: () => void; onCopy: () => void; onAdd: () => void; onAllocate: Props['onAllocate'];
-}> = ({ board, item, all, h, run, busy, today, inRange, onShow, onClose, onEdit, onCopy, onAdd, onAllocate }) => {
+  onShow: () => void; onClose: () => void; onEdit: () => void; onCopy: () => void; onAdd: () => void; onAllocate: Props['onAllocate']; email: string;
+}> = ({ email, board, item, all, h, run, busy, today, inRange, onShow, onClose, onEdit, onCopy, onAdd, onAllocate }) => {
   const t = useT();
   const name = (id: string) => board.people.find(p => p.id === id)?.name ?? id;
-  const s = item.delivered ? null : suggest(board, item, today);
+  // No more hours for work that is waiting on something.
+  const s = item.delivered || stuck(board, item).what.length ? null : suggest(board, item, today);
   const before = all.find(x => x.id === item.prerequisiteId);
+  const held = !item.delivered && stuck(board, item).what.length > 0;
+  const blockers = !item.delivered && <BlockerPanel key={`block-${item.id}`} board={board} item={item} run={run} busy={busy} email={email} />;
   const close = (label: string, patch: Partial<Deliverable>) => run(label, b => closeDeliverable(b, listDeliverables(b).find(x => x.id === item.id)!, patch, today));
   return (
-    <section className={`${card} !py-4 space-y-2`} aria-label={t('Deliverable details')}>
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-bold text-base text-gray-900 mr-auto">{itemName(item)}</h2>
-        {item.due && !inRange && <button className={secondaryBtn} onClick={onShow}>{t('Go to {date}', { date: dm(item.due) })}</button>}
-        <button className={secondaryBtn} onClick={onClose}>{t('Clear')}</button>
+    <section className={`${card} !py-4 space-y-3`} aria-label={t('Deliverable details')}>
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="mr-auto space-y-1">
+          <h2 className="font-bold text-lg text-gray-900">{itemName(item)}</h2>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <HealthBadge k={h.key} />
+            <span className="font-semibold">{item.due ? t('Due {date}', { date: `${dm(item.due)}${item.dueTime ? ` ${item.dueTime}` : ''}` }) : t('No Due Date')}</span>
+            {item.ownerId && <span className="text-gray-600">{t('Owner: {name}', { name: name(item.ownerId) })}</span>}
+            {item.link && <a className={link} href={item.link} target="_blank" rel="noreferrer">{t('Open Link')}</a>}
+          </p>
+        </div>
+        {item.due && !inRange && <button className={quietBtn} onClick={onShow}>{t('Go to {date}', { date: dm(item.due) })}</button>}
+        <button className={quietBtn} onClick={onClose} aria-label={t('Clear')} title={t('Clear')}><X aria-hidden="true" className="w-4 h-4" /></button>
       </div>
-      <p className="text-sm">
-        <HealthBadge k={h.key} /> · {item.due ? t('Due {date}', { date: `${dm(item.due)}${item.dueTime ? ` ${item.dueTime}` : ''}` }) : t('No due date')}
-        {item.ownerId && ` · ${t('Owner: {name}', { name: name(item.ownerId) })}`}{item.link && <> · <a className={link} href={item.link} target="_blank" rel="noreferrer">{t('Open link')}</a></>}
-      </p>
-      {h.reasons.map(([text, values]) => <p key={text} className="text-sm font-semibold text-ember">⚠ {t(text, values)}</p>)}
+      {held && blockers}
+      {isTrailer(board, item.id) && <TrailerPanel key={item.id} board={board} id={item.id} run={run} busy={busy} email={email} />}
+      {h.reasons.filter(([text]) => !(held && text === item.blocker)).map(([text, values]) => <p key={text} className="text-sm font-semibold text-ember">⚠ {t(text, values)}</p>)}
       {before && <p className="text-sm text-gray-700">{t('Depends on {name}', { name: itemName(before) })}{before.delivered && ' ✓'}</p>}
       {h.lines.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead><tr className="text-left">{['Person', 'Task', 'Booked', 'Still needed', 'Status'].map(x => <th key={x} className="p-1">{t(x)}</th>)}</tr></thead>
-            <tbody>
+            <thead><tr className="text-left text-gray-500">{['Person', 'Task', 'Booked', 'Status'].map(x => <th key={x} className="px-1 pb-1 font-semibold">{t(x)}</th>)}</tr></thead>
+            <tbody className="tabular-nums">
               {h.lines.map(l => (
                 <tr key={l.task.id + l.memberId} className="border-t">
-                  <td className="p-1 font-semibold">{l.memberId ? name(l.memberId) : t('Unassigned')}</td>
-                  <td className="p-1">{l.task.category || t(STAGE_LABEL[l.task.stage])}</td>
-                  <td className="p-1">{hours(l.scheduled)}</td><td className="p-1">{hours(l.remaining)}</td>
-                  <td className={`p-1 font-semibold ${l.missing ? 'text-ember' : ''}`}>{l.task.completedAt ? t('Done') : l.missing ? t('Missing {hours}', { hours: hours(l.missing) }) : t('Covered')}</td>
+                  <td className="px-1 py-1.5 font-semibold">{l.memberId ? name(l.memberId) : t('Unassigned')}</td>
+                  <td className="px-1 py-1.5">{l.task.category || t(STAGE_LABEL[l.task.stage])}</td>
+                  <td className="px-1 py-1.5">
+                    {hours(l.scheduled)} / {hours(l.remaining)}
+                    <span aria-hidden="true" className="mt-1 block h-1 w-24 overflow-hidden rounded-full bg-gray-100">
+                      <span className="block h-full bg-brand" style={{ width: `${l.remaining ? Math.min(100, (l.scheduled / l.remaining) * 100) : 100}%` }} />
+                    </span>
+                  </td>
+                  <td className={`px-1 py-1.5 font-semibold ${l.missing ? 'text-ember' : ''}`}>{l.task.completedAt ? t('Done') : l.missing ? t('Missing {hours}', { hours: hours(l.missing) }) : t('Covered')}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {/* The fix for missing hours sits with the hours. */}
+      <div className="flex flex-wrap items-center gap-3">
+        {s && <button className={`${secondaryBtn} !text-xs !px-3 !py-1.5 !border-brand`} disabled={busy} onClick={() => onAllocate(s.taskId, s.memberId, s.date)}>＋ {t('Add {hours} for {name} on {date}', { hours: hours(s.minutes), name: name(s.memberId), date: dm(s.date) })}</button>}
+        {h.key !== 'delivered' && <p className="text-[11px] text-gray-500">{t('Estimated by day. Booked hours count as planned, not as done.')}</p>}
+      </div>
       {item.notes && <p className="text-xs text-gray-600 whitespace-pre-wrap">{item.notes}</p>}
-      {h.key !== 'delivered' && <p className="text-[11px] text-gray-500">{t('Estimated by day. Booked hours count as planned, not as done.')}</p>}
-      <div className="flex flex-wrap gap-2">
-        {s && <button className={primaryBtn} disabled={busy} onClick={() => onAllocate(s.taskId, s.memberId, s.date)}>{t('Add {hours} for {name} on {date}', { hours: hours(s.minutes), name: name(s.memberId), date: dm(s.date) })}</button>}
-        {!item.delivered && item.tasks.length > 0 && <button className={secondaryBtn} onClick={onAdd}>{t('Add work')}</button>}
-        <button className={secondaryBtn} onClick={onEdit}>{t('Edit')}</button>
-        <button className={secondaryBtn} onClick={onCopy}>{t('Duplicate')}</button>
-        <button className={secondaryBtn} disabled={busy} onClick={() => close(item.delivered ? 'Reopen deliverable' : 'Mark delivered', { delivered: item.delivered ? '' : today })}>{t(item.delivered ? 'Reopen' : 'Mark delivered')}</button>
-        <button className={`${secondaryBtn} !text-ember`} disabled={busy} onClick={async () => {
-          if (window.confirm(t('Cancel {name}? It is hidden from the schedule; bookings are kept.', { name: itemName(item) })) && await close('Cancel deliverable', { cancelled: true })) onClose();
-        }}>{t('Cancel deliverable')}</button>
+      <div className="flex flex-wrap items-center gap-1 border-t pt-2">
+        {!item.delivered && item.tasks.length > 0 && <button className={quietBtn} onClick={onAdd}>{t('Add Work')}</button>}
+        <button className={quietBtn} onClick={onEdit}>{t('Edit')}</button>
+        <button className={quietBtn} onClick={onCopy}>{t('Duplicate')}</button>
+        {!held && blockers}
+        {/* A trailer is sent from its stages above. */}
+        {(item.delivered || !isTrailer(board, item.id)) && <button className={quietBtn} disabled={busy} onClick={() => close(item.delivered ? 'Reopen deliverable' : 'Mark Delivered', { delivered: item.delivered ? '' : today })}>{t(item.delivered ? 'Reopen' : 'Mark Delivered')}</button>}
+        <button className={`${quietBtn} ml-auto !text-ember`} disabled={busy} onClick={async () => {
+          if (window.confirm(t('Cancel {name}? It is hidden from the schedule; hours from today are released for removal; past work is kept.', { name: itemName(item) })) && await run('Cancel Deliverable', b => cancelDeliverable(b, item.id, today))) onClose();
+        }}>{t('Cancel Deliverable')}</button>
       </div>
     </section>
   );
@@ -365,13 +386,16 @@ const DeliverableDialog: React.FC<{
     ? item!.tasks.map(x => ({ category: x.category ?? '', stage: x.stage, hrs: String(x.estimatedMinutes / 60) }))
     : old ? [] : [{ category: '', stage: 'creative', hrs: '' }]));
   const set = (p: Partial<Deliverable>) => setF(x => ({ ...x, ...p }));
+  // Never guessed from the label: a person picks the type when the first work is added.
+  const [kind, setKind] = useState<Kind | ''>(item?.tasks[0]?.kind ?? '');
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const id = f.id || newDeliverableId(f.title, f.label, f.milestone);
     if (!old && all.some(x => x.id === id)) return window.alert(t('This deliverable already exists.'));
     const add: Effort[] = lines.filter(l => Number(l.hrs) > 0).map(l => ({ category: l.category, stage: l.stage, minutes: Math.round(Number(l.hrs) * 60) }));
     const known = all.find(x => x.title === f.title.trim());
-    if (await run(old ? 'Edit deliverable' : 'New Deliverable', b => saveDeliverable(b, { ...f, id, title: f.title.trim(), titleId: f.titleId || known?.titleId || '' }, add))) { onSaved(id); onClose(); }
+    if (await run(old ? 'Edit deliverable' : 'New Deliverable', b => saveDeliverable(b, { ...f, id, title: f.title.trim(), titleId: f.titleId || known?.titleId || '' }, add,
+      !old?.tasks.length || kind !== old.tasks[0].kind ? kind || undefined : undefined))) { onSaved(id); onClose(); }
   };
   const field = (key: keyof Deliverable, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
     <Field label={t(label)}><input {...props} value={String(f[key])} onChange={e => set({ [key]: e.target.value })} className={input} /></Field>;
@@ -380,7 +404,6 @@ const DeliverableDialog: React.FC<{
       <form onSubmit={save} className="space-y-3">
         <datalist id="dl-titles">{[...new Set(all.map(x => x.title))].map(x => <option key={x} value={x} />)}</datalist>
         <datalist id="dl-milestones">{[...new Set(all.map(x => x.milestone).filter(Boolean))].map(x => <option key={x} value={x} />)}</datalist>
-        <datalist id="dl-blockers">{BLOCKERS.map(x => <option key={x} value={t(x)} />)}</datalist>
         <div className="grid gap-2 sm:grid-cols-3">
           {field('title', 'Title or work name', { required: true, maxLength: 200, list: 'dl-titles' })}
           {field('label', 'Episode or trailer number', { maxLength: 60 })}
@@ -390,12 +413,16 @@ const DeliverableDialog: React.FC<{
           <Field label={t('Owner')}><select value={f.ownerId} onChange={e => set({ ownerId: e.target.value })} className={input}><option value="">—</option>{board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
           <Field label={t('Priority')}><select value={f.priority} onChange={e => set({ priority: e.target.value as Deliverable['priority'] })} className={input}><option value="">{t('Normal')}</option><option value="high">{t('High')}</option><option value="low">{t('Low')}</option></select></Field>
           <Field label={t('Depends on')}><select value={f.prerequisiteId} onChange={e => set({ prerequisiteId: e.target.value })} className={input}><option value="">—</option>{all.filter(x => x.id !== f.id).map(x => <option key={x.id} value={x.id}>{itemName(x)}</option>)}</select></Field>
-          {field('blocker', 'Blocked by (leave empty if not blocked)', { maxLength: 300, list: 'dl-blockers' })}
         </div>
         {field('link', 'Reference or delivery link', { type: 'url', maxLength: 500, placeholder: 'https://' })}
         <Field label={t('Notes')}><textarea value={f.notes} maxLength={2000} rows={2} onChange={e => set({ notes: e.target.value })} className={input} /></Field>
         <fieldset className="border rounded-xl p-2 space-y-2">
           <legend className="text-xs font-bold text-gray-600">{t(old ? 'Add more work' : 'Work needed')}</legend>
+          <Field label={t('Type')}>
+            <select value={kind} required={!old?.tasks.length && lines.some(l => Number(l.hrs) > 0)} onChange={e => setKind(e.target.value as Kind)} className={`${input} !w-40`}>
+              <option value="">{t('Choose…')}</option>{KINDS.map(k => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
+            </select>
+          </Field>
           {old?.tasks.map(x => <p key={x.id} className="text-xs">{x.category || t(STAGE_LABEL[x.stage])} · {hours(x.estimatedMinutes)}</p>)}
           {lines.map((l, i) => {
             const patch = (p: Partial<typeof l>) => setLines(list => list.map((y, j) => (j === i ? { ...y, ...p } : y)));
