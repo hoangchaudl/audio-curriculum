@@ -192,6 +192,16 @@ export const studioDays = (board: Board, date: string, closed: boolean): Day[] =
   return { ...day, capacityMinutes: closed ? 0 : null };
 });
 
+// Closed for the whole studio, by hand or by the calendar: drawn as a holiday.
+export const holidayOn = (board: Board, date: string) => studioClosed(board, date)
+  || (!isWeekend(date) && board.people.length > 0 && board.people.every(p => { const l = dayLoad(board, p, date); return l.holiday && !l.capacity; }));
+export const workdays = (from: string, to: string) => {
+  const out: string[] = [];
+  // shortcut: stops after 100 days, far past any holiday; a longer range is a typo.
+  for (let d = from, i = 0; d <= to && i < 100; d = addDays(d, 1), i++) if (!isWeekend(d)) out.push(d);
+  return out;
+};
+
 // Which half to print beside a badge: '', 'AM' or 'PM'. A full day or a hand-entered amount has none.
 export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
   const c = calendarOf(day);
