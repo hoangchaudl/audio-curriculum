@@ -1,6 +1,6 @@
 // Delivery schedule: deadlines on top, each person's bookings below, on one shared date axis.
 // Reads and writes the same tasks and bookings as the Schedule Board.
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, HelpCircle, List, Lock, UserX } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useLanguage, useT } from '../language';
@@ -18,6 +18,7 @@ const COLORS = [
 ];
 const colorOf = (titleId: string) => COLORS[[...titleId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % COLORS.length];
 const dm = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+const DAY = 172, WEEKEND = 72, WEEK = DAY * 5 + WEEKEND * 2; // column widths in px
 const chipBtn = 'block w-full text-left rounded-md border-l-[3px] px-2 py-1 mt-1 text-xs';
 const link = 'font-semibold underline';
 const BLOCKERS = ['Waiting for framelock', 'Waiting for voice timeline or AAF', 'Waiting for replacement WAV files', 'Waiting for producer feedback', 'Waiting for revision notes'];
@@ -29,7 +30,7 @@ const HealthBadge: React.FC<{ k: HealthKey }> = ({ k }) => {
 };
 
 type QuickFilter = '' | 'today' | 'week' | 'unassigned' | HealthKey;
-const QUICK = [['', 'All deliverables', List], ['today', 'Due today', CalendarDays], ['week', 'Due this week', CalendarRange], ['unassigned', 'Unassigned', UserX]] as const;
+const QUICK = [['', 'All Deliverables', List], ['today', 'Due today', CalendarDays], ['week', 'Due this week', CalendarRange], ['unassigned', 'Unassigned', UserX]] as const;
 const HINTS: Record<HealthKey, string> = {
   ontrack: 'Enough hours booked before the deadline',
   allocate: 'Some hours are not booked yet; there is still room',
@@ -54,8 +55,26 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
   const today = todayInVietnam();
   // On a weekend the week worth looking at is the next one.
   const thisWeek = mondayOf(isWeekend(today) ? addDays(today, 2) : today);
+  // The grid starts one week before the week in view and grows as it is scrolled.
+  // shortcut: columns are never dropped; window them if long scrolling gets slow.
   const [monday, setMonday] = useState(thisWeek);
-  const [weeks, setWeeks] = useState(1);
+  const [range, setRange] = useState({ from: addDays(thisWeek, -7), count: 4 });
+  const scroller = useRef<HTMLDivElement>(null);
+  const pending = useRef<number | null>(WEEK); // scrollLeft to apply after the next render
+  useLayoutEffect(() => {
+    if (pending.current !== null) scroller.current!.scrollLeft = pending.current;
+    pending.current = null;
+  }, [range]);
+  const show = (week: string) => { pending.current = WEEK; setMonday(week); setRange({ from: addDays(week, -7), count: 4 }); };
+  const onScroll = () => {
+    const el = scroller.current!;
+    if (pending.current !== null) return;
+    setMonday(addDays(range.from, 7 * Math.floor((el.scrollLeft + WEEK / 2) / WEEK)));
+    if (el.scrollLeft < 300) {
+      pending.current = el.scrollLeft + WEEK; // keep the same days under the pointer
+      setRange({ from: addDays(range.from, -7), count: range.count + 1 });
+    } else if (el.scrollLeft + el.clientWidth > el.scrollWidth - 600) setRange({ ...range, count: range.count + 1 });
+  };
   const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState('');
   const [quick, setQuick] = useState<QuickFilter>('');
@@ -66,7 +85,8 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
   const [editing, setEditing] = useState<{ item?: Item; due?: string; copy?: boolean } | null>(null);
   const [adding, setAdding] = useState<{ memberId?: string; date?: string; itemId?: string } | null>(null);
 
-  const days = Array.from({ length: weeks * 7 }, (_, i) => addDays(monday, i));
+  const days = Array.from({ length: range.count * 7 }, (_, i) => addDays(range.from, i));
+  const view = Array.from({ length: 7 }, (_, i) => addDays(monday, i)); // totals and filters follow the week in view
   const all = listDeliverables(board).filter(i => !i.cancelled);
   const healthById = new Map(all.map(i => [i.id, health(board, i, today, all)]));
   const needle = deaccent(q.trim());
@@ -89,12 +109,12 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
   const people = board.people.filter(p => {
     if (person && p.id !== person) return false;
     if (who === 'mine') return p.id === email;
-    const loads = days.map(d => dayLoad(board, p, d));
+    const loads = view.map(d => dayLoad(board, p, d));
     if (who === 'over') return loads.some(l => l.over > 0);
-    if (who === 'available') return loads.some((l, i) => days[i] >= today && l.free > 0);
+    if (who === 'available') return loads.some((l, i) => view[i] >= today && l.free > 0);
     return true;
   });
-  const attention = shown.filter(i => ['overdue', 'blocked', 'risk', 'allocate'].includes(healthById.get(i.id)!.key) && i.due && i.due <= days[days.length - 1]);
+  const attention = shown.filter(i => ['overdue', 'blocked', 'risk', 'allocate'].includes(healthById.get(i.id)!.key) && i.due && i.due <= view[6]);
 
   const reschedule = (id: string, due: string) => {
     const item = all.find(i => i.id === id);
@@ -111,7 +131,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
     if (kind === 'booking' && b && memberId) onAllocate(b.taskId, memberId, date, b.id);
   };
   const drag = (value: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', value); e.dataTransfer.effectAllowed = 'move'; };
-  const width = (d: string) => (isWeekend(d) ? 72 : 172);
+  const width = (d: string) => (isWeekend(d) ? WEEKEND : DAY);
 
   const dueCard = (i: Item) => {
     const h = healthById.get(i.id)!;
@@ -145,16 +165,13 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button className={secondaryBtn} aria-label={t('Previous week')} onClick={() => setMonday(m => addDays(m, -7))}><ChevronLeft className="w-4 h-4" /></button>
-        <button className={secondaryBtn} onClick={() => setMonday(thisWeek)}>{t('Today')}</button>
-        <button className={secondaryBtn} aria-label={t('Next week')} onClick={() => setMonday(m => addDays(m, 7))}><ChevronRight className="w-4 h-4" /></button>
-        <b className="text-sm text-gray-800 mr-auto">{dm(days[0])} – {dm(days[days.length - 1])} · {days[days.length - 1].slice(0, 4)}</b>
+        <button className={secondaryBtn} aria-label={t('Previous week')} onClick={() => show(addDays(monday, -7))}><ChevronLeft className="w-4 h-4" /></button>
+        <button className={secondaryBtn} onClick={() => show(thisWeek)}>{t('Today')}</button>
+        <button className={secondaryBtn} aria-label={t('Next week')} onClick={() => show(addDays(monday, 7))}><ChevronRight className="w-4 h-4" /></button>
+        <b className="text-sm text-gray-800 mr-auto">{dm(view[0])} – {dm(view[6])} · {view[6].slice(0, 4)}</b>
         {attention.length > 0 && <span className="text-xs font-bold text-ember">{t('{count} need attention', { count: attention.length })}</span>}
-        <select aria-label={t('Weeks ahead')} value={weeks} onChange={e => setWeeks(Number(e.target.value))} className={`${input} !w-auto`}>
-          {[1, 2, 4].map(n => <option key={n} value={n}>{t(n === 1 ? '1 week' : '{count} weeks', { count: n })}</option>)}
-        </select>
         <button className={secondaryBtn} onClick={() => setSyncing(true)}>{t('Sync Launch Calendar')}</button>
-        <button className={primaryBtn} onClick={() => setEditing({ due: today })}>＋ {t('New deliverable')}</button>
+        <button className={primaryBtn} onClick={() => setEditing({ due: today })}>＋ {t('New Deliverable')}</button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <input type="search" aria-label={t('Search title')} placeholder={t('Search title or episode')} value={q} onChange={e => setQ(e.target.value)} className={`${input} !w-52`} />
@@ -180,8 +197,8 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
         {(filtering || who) && <button className={`text-xs ${link}`} onClick={() => { setQ(''); setQuick(''); setPerson(''); setWho(''); }}>{t('Clear filters')}</button>}
       </div>
 
-      <div className={`${card} !p-0 overflow-auto max-h-[68vh]`}>
-        <table className="border-separate border-spacing-0 text-xs table-fixed" style={{ width: '100%', minWidth: 160 + days.reduce((s, d) => s + width(d), 0) }}>
+      <div ref={scroller} onScroll={onScroll} className={`${card} !p-0 overflow-auto max-h-[68vh] overscroll-x-contain`}>
+        <table className="border-separate border-spacing-0 text-xs table-fixed" style={{ width: 160 + range.count * WEEK }}>
           <colgroup><col style={{ width: 160 }} />{days.map(d => <col key={d} style={{ width: width(d) }} />)}</colgroup>
           <thead>
             <tr>
@@ -219,7 +236,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
                     <span className="min-w-0"><b className="block text-sm text-gray-900 break-words">{p.name}</b><span className="text-gray-500">{t(p.primaryStage === 'mix' ? 'Engineer' : 'Creative')}</span></span>
                   </span>
                   {(() => {
-                    const loads = days.map(d => dayLoad(board, p, d));
+                    const loads = view.map(d => dayLoad(board, p, d));
                     const booked = loads.reduce((s, l) => s + l.booked, 0), cap = loads.reduce((s, l) => s + l.capacity, 0);
                     return <span className={`block mt-1 font-semibold ${booked > cap ? 'text-ember' : 'text-gray-600'}`}>{hours(booked)} / {hours(cap)} · {cap ? `${Math.round((booked / cap) * 100)}%` : '—'}</span>;
                   })()}
@@ -255,7 +272,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
       )}
 
       {sel ? <Detail board={board} item={sel} all={all} h={healthById.get(sel.id)!} run={run} busy={busy} today={today}
-        inRange={days.includes(sel.due)} onShow={() => setMonday(mondayOf(sel.due))} onClose={() => setSelected('')}
+        inRange={view.includes(sel.due)} onShow={() => show(mondayOf(sel.due))} onClose={() => setSelected('')}
         onEdit={() => setEditing({ item: sel })} onCopy={() => setEditing({ item: sel, copy: true })}
         onAdd={() => setAdding({ itemId: sel.id })} onAllocate={onAllocate} />
         : <p className="text-xs text-gray-500">{t('Select a deliverable to see who works on it. Drag a deadline to move it; drag work to move or reassign it.')}</p>}
@@ -273,7 +290,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
             ))}
           </ul>
           <p className="text-xs text-gray-600">{t('Meetings, admin and other work without a deadline: create an internal task.')}</p>
-          <button className={secondaryBtn} onClick={() => { setAdding(null); onTask(); }}>{t('New task')}</button>
+          <button className={secondaryBtn} onClick={() => { setAdding(null); onTask(); }}>{t('New Task')}</button>
         </Dialog>
       )}
     </div>
@@ -354,12 +371,12 @@ const DeliverableDialog: React.FC<{
     if (!old && all.some(x => x.id === id)) return window.alert(t('This deliverable already exists.'));
     const add: Effort[] = lines.filter(l => Number(l.hrs) > 0).map(l => ({ category: l.category, stage: l.stage, minutes: Math.round(Number(l.hrs) * 60) }));
     const known = all.find(x => x.title === f.title.trim());
-    if (await run(old ? 'Edit deliverable' : 'New deliverable', b => saveDeliverable(b, { ...f, id, title: f.title.trim(), titleId: f.titleId || known?.titleId || '' }, add))) { onSaved(id); onClose(); }
+    if (await run(old ? 'Edit deliverable' : 'New Deliverable', b => saveDeliverable(b, { ...f, id, title: f.title.trim(), titleId: f.titleId || known?.titleId || '' }, add))) { onSaved(id); onClose(); }
   };
   const field = (key: keyof Deliverable, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
     <Field label={t(label)}><input {...props} value={String(f[key])} onChange={e => set({ [key]: e.target.value })} className={input} /></Field>;
   return (
-    <Dialog title={old ? itemName(old) : t('New deliverable')} onClose={onClose} error="" wide>
+    <Dialog title={old ? itemName(old) : t('New Deliverable')} onClose={onClose} error="" wide>
       <form onSubmit={save} className="space-y-3">
         <datalist id="dl-titles">{[...new Set(all.map(x => x.title))].map(x => <option key={x} value={x} />)}</datalist>
         <datalist id="dl-milestones">{[...new Set(all.map(x => x.milestone).filter(Boolean))].map(x => <option key={x} value={x} />)}</datalist>
