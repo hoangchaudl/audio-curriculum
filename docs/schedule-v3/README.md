@@ -58,3 +58,16 @@ Cài đặt một lần:
 2. Vercel: biến `VITE_LAUNCH_CALENDAR_ID` = Calendar ID (Google Calendar → cài đặt lịch → Integrate calendar), rồi deploy lại.
 
 Thiếu `VITE_GOOGLE_CLIENT_ID` (preview local) thì hiện dữ liệu demo. Chưa thử đọc lịch thật.
+
+### Tự sync hằng ngày
+
+Apps Script [launch-push.gs](launch-push.gs) chạy trong tài khoản story.co của người xem được lịch, mỗi sáng khoảng 8 giờ đọc lịch rồi gửi sang `/api/launch-sync`. Không cần share lịch cho service account. App chỉ tự lưu bài **mới** và bài **đổi** title, chặng, ngày (ngày sửa tay trong app sẽ bị ghi đè theo lịch). Bài bị xoá khỏi lịch và bài có thể trùng vẫn chờ bấm nút.
+
+Cài đặt một lần:
+
+1. Vercel (Production): `FIREBASE_SERVICE_ACCOUNT` và `LAUNCH_PUSH_SECRET` (chuỗi ngẫu nhiên dài), rồi deploy lại.
+2. [script.google.com](https://script.google.com) (tài khoản story.co) → New project → dán `launch-push.gs`.
+3. Project Settings → Time zone: `Asia/Ho_Chi_Minh`; Script Properties: `CALENDAR_ID`, `SECRET` (bằng `LAUNCH_PUSH_SECRET`).
+4. Chạy `install` một lần và cấp quyền. Nó đặt lịch hằng ngày và chạy thử ngay (**ghi dữ liệu thật**).
+
+Lỗi thì Apps Script gửi email báo cho chủ script; chi tiết ở Executions và log Vercel.

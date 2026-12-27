@@ -3,7 +3,7 @@
 // document for the milestone facts. Scheduled hours never count as completed work.
 import {
   Board, Booking, Deliverable, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, effectiveDue, isWeekend, newId, putTask, slug,
-} from './model';
+} from './model.js';
 
 export interface Item extends Deliverable { tasks: Task[]; stored: boolean }
 
