@@ -79,6 +79,15 @@ describe('mix due date from [F]', () => {
     expect(at('7', [{ ...final, label: '4-5-6' }])).toBe('');
     expect(at('5', [{ ...final, label: '4-5-6' }, { ...final, label: '5', due: '2027-01-05' }])).toBe('2027-01-05');
   });
+  it('accepts the shortened title the calendar writes, unless it fits two titles', () => {
+    const at = (title: string, finals: string[]) => due({ ...mix, title }, finals.map((f, i) => ({ ...final, id: `cal.${i}`, title: f, due: `2027-01-0${i + 1}` })));
+    expect(at('Teenage Mercenary', ['Teenage Mer'])).toBe('2027-01-01');
+    expect(at('Scale Hunters', ['Scale Hunter'])).toBe('2027-01-01');
+    expect(at('Teenage Mercenary', ['Teenage Mer', 'Teenage Mercenary'])).toBe('2027-01-02');
+    expect(at('Teenage Mercenary', ['Teenage Mer', 'Teenage Merc'])).toBe('');
+    expect(at('Teenage Mercenary', ['Teenage Me', 'Teen'])).toBe('');
+    expect(at('Fogland', ['Fog'])).toBe('');
+  });
   it('keeps a hand-set or Tracker date, and drops a stale [F] date', () => {
     expect(due({ ...mix, due: '2027-01-02', dueReason: 'moved' }, [final])).toBe('2027-01-02');
     expect(due({ ...mix, trackerDue: '2027-01-03' }, [final])).toBe('2027-01-03');
