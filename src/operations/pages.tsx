@@ -3,10 +3,11 @@ import React, { useEffect, Suspense, lazy, useMemo, useState } from 'react';
 import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderOpen, Link2, Plus, Video, FileText } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
-  CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, HIDDEN_SECTIONS, SECTIONS, WORKFLOWS,
+  CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, categoryLabel, HIDDEN_SECTIONS, SECTIONS, WORKFLOWS,
   byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection,
 } from './model';
 import { useHandoff } from './handoff/store';
+import { PasswordToggle } from './PasswordToggle';
 import { CHECKLIST_SEEDS, SOP_SEEDS, seedFields } from './sopSeeds';
 import { createDraft, deleteContent, friendlyError, publishRevision, setStatus, useOpsContent } from './data';
 
@@ -62,6 +63,21 @@ const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^w
 
 // Each link as a button that says where it opens. A Google Drive file link
 // downloads directly (FileDown icon); anything else opens in a new tab.
+const Credentials: React.FC<{ c: OpsContent }> = ({ c }) => {
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  if (!c.username && !c.password) return null;
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
+      {c.username && <><dt className="text-gray-500">{t("Login")}</dt><dd className="font-semibold text-gray-800 break-all">{c.username}</dd></>}
+      {c.password && <><dt className="text-gray-500">{t("Password")}</dt><dd className="flex items-center gap-2 font-semibold text-gray-800">
+        <span className="font-mono break-all">{shown ? c.password : '••••••••'}</span>
+        <PasswordToggle shown={shown} onToggle={() => setShown(!shown)} />
+      </dd></>}
+    </dl>
+  );
+};
+
 const LinkList: React.FC<{ links?: OpsContent['links'] }> = ({ links }) => {
   const t = useT();
   return (
@@ -89,7 +105,7 @@ const Meta: React.FC<{ c: OpsContent; showStatus: boolean }> = ({ c, showStatus 
   <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
     {showStatus && <StatusBadge status={c.status} />}
     {c.restricted && <LeadershipTag />}
-    {c.category && <span className="font-semibold text-gray-600">{c.category}</span>}
+    {c.category && <span className="font-semibold text-gray-600">{categoryLabel(c.category)}</span>}
     {(c.workflows ?? []).map(w => <Tag key={w}>{w}</Tag>)}
     {c.updatedAt && <span>{t("Updated ")}{fmtDate(c.updatedAt)}</span>}
   </div>
@@ -273,7 +289,7 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
         {categories.length > 0 && (
           <select aria-label={t("Category")} value={f.category} onChange={e => setF({ ...f, category: e.target.value })} className={`${input} !w-auto`}>
             <option value="">{t("All categories")}</option>
-            {categories.map(c => <option key={c} value={c}>{t(c)}</option>)}
+            {categories.map(c => <option key={c} value={c}>{t(categoryLabel(c))}</option>)}
           </select>
         )}
         {editor && (
@@ -306,8 +322,9 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
                 </div>
                 {c.summary && <p className="text-sm text-gray-600">{c.summary}</p>}
                 <LinkList links={c.links} />
+                <Credentials c={c} />
                 <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-gray-500">
-                  {c.category && <span className="font-semibold text-gray-600">{c.category}</span>}
+                  {c.category && <span className="font-semibold text-gray-600">{categoryLabel(c.category)}</span>}
                   {(c.workflows ?? []).map(w => <Tag key={w}>{w}</Tag>)}
                   {c.updatedAt && <span className="ml-auto">{t("Updated ")}{shortDate(c.updatedAt)}</span>}
                 </div>
@@ -486,6 +503,7 @@ export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; 
         <section className={card}>
           <h2 className={sectionTitle}>{c.type === 'sop' ? t('References') : t('Links')}</h2>
           <div className="mt-3"><LinkList links={refLinks} /></div>
+          <div className="mt-3 empty:hidden"><Credentials c={c} /></div>
         </section>
       )}
     </article>
