@@ -69,7 +69,7 @@ export const SuggestDialog: React.FC<{
     ['Earliest start', day(result.start)],
     ['Effective due date', due ? day(due) : t('Unknown')],
     ['Deadline source', t(dueSource(task))],
-    ['Handoff', creative ? t(handoffReady(board, task) ? 'Ready: handoff confirmed' : 'Waiting for Creative handoff') : t(task.stage === 'creative' && !task.assetsReady ? 'Assets are not ready yet.' : 'No handoff needed')],
+    ['Handoff', creative ? t(handoffReady(board, task) ? 'Ready to mix' : creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative') : t(task.stage === 'creative' && !task.assetsReady ? 'Assets are not ready yet.' : 'No handoff needed')],
     ['Strategy', t(weights ? 'Custom' : STRATEGY_LABEL[strategy])],
   ];
   const number = (label: string, value: number, onChange: (n: number) => void) => (

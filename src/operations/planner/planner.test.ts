@@ -121,6 +121,7 @@ describe('mix handoff', () => {
     const task = () => b.tasks.find(t => t.id === mix)!;
     const c = () => b.tasks.find(t => t.id === creative)!;
     expect(handoffReady(b, task())).toBe(false);
+    expect(handoffReady(apply(b, [putTask({ ...c(), completedAt: WED })]), task())).toBe(false); // delivered, but the client has not approved
     b = apply(b, [putTask({ ...c(), handoffVersion: 1 })]);
     expect(handoffReady(b, task())).toBe(true);
     b = apply(b, [putTask({ ...c(), version: 2 })]);
