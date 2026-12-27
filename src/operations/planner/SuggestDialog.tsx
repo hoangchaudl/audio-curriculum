@@ -14,7 +14,7 @@ import {
   COMPONENTS, COMPONENT_LABEL, Candidate, Msg, PRESET_LABEL, Preset, SCOPES, STRATEGY_LABEL, STRATEGY_WEIGHTS, SkillWeights, Scope,
   Strategy, TIER_POINTS, Weights, match, normalize, presetsFor, requestedGenres, taskSkillWeights,
 } from './matching';
-import { Board, KIND_LABEL, STAGE_LABEL, creativeOf, effectiveDue, handoffReady, hours, remaining, todayInVietnam } from './model';
+import { Board, KIND_LABEL, STAGE_LABEL, creativeOf, dueSource, effectiveDue, handoffReady, hours, remaining, todayInVietnam } from './model';
 
 const MIX_CONTEXT = ['dialogueLevel', 'processing', 'pictureVersion', 'delivery'];
 const sheading = 'text-xs font-bold text-gray-700 uppercase tracking-wide';
@@ -68,7 +68,7 @@ export const SuggestDialog: React.FC<{
     ['Remaining', hours(remaining(board, task))],
     ['Earliest start', day(result.start)],
     ['Effective due date', due ? day(due) : t('Unknown')],
-    ['Deadline source', t(task.trackerDue ? 'Tracker override' : !due ? 'Unknown' : task.due === task.sheetDue ? 'Deadline sheet' : 'Set by hand')],
+    ['Deadline source', t(dueSource(task))],
     ['Handoff', creative ? t(handoffReady(board, task) ? 'Ready: handoff confirmed' : 'Waiting for Creative handoff') : t(task.stage === 'creative' && !task.assetsReady ? 'Assets are not ready yet.' : 'No handoff needed')],
     ['Strategy', t(weights ? 'Custom' : STRATEGY_LABEL[strategy])],
   ];

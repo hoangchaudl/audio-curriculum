@@ -130,6 +130,7 @@ export const PLANNER_VI: Record<string, string> = {
   'Tracker override': 'Tracker ghi đè',
   'Deadline sheet': 'Sheet deadline',
   'Set by hand': 'Nhập tay',
+  'Launch Calendar [F]': 'Lịch Launch [F]',
   'No handoff needed': 'Không cần handoff',
   'Balanced': 'Cân bằng',
   'Creative fit': 'Hợp chuyên môn',

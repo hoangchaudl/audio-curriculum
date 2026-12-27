@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import { friendlyError, useOpsMembers } from '../data';
-import { Board, Booking, Col, Day, Deliverable, PersonSettings, PlanError, Task, TimeLog, Write, planningPeople, withActuals } from './model';
+import { Board, Booking, Col, Day, Deliverable, PersonSettings, PlanError, Task, TimeLog, Write, planningPeople, withActuals, withFinalDue } from './model';
 import type { Snapshot } from './imports';
 
 type Slice<T> = { items: T[]; loaded: boolean; error: string | null };
@@ -40,7 +40,7 @@ export const useBoard = (planner: boolean, email: string) => {
   const all = [tasks, bookings, days, settings, snapshots, logs, deliverables];
   const board: Board = useMemo(() => ({
     // actualMinutes is derived here; writes start from fetchBoard(), so it is never stored.
-    tasks: withActuals(tasks.items, logs.items), bookings: bookings.items, days: days.items,
+    tasks: withFinalDue(withActuals(tasks.items, logs.items), deliverables.items), bookings: bookings.items, days: days.items,
     people: planningPeople(members.items, settings.items, bookings.items), deliverables: deliverables.items,
   }), [deliverables.items, tasks.items, bookings.items, days.items, members.items, settings.items, logs.items]);
   const latest = useMemo(() => snapshots.items.filter(s => !s.rows || s.rows.some(r => r.type === 'booking')).sort((a, b) => b.importedAt.localeCompare(a.importedAt))[0], [snapshots.items]);
@@ -56,7 +56,7 @@ const fetchBoard = async (): Promise<Board> => {
   const [tasks, bookings, days, settings, members, deliverables] = await Promise.all([
     read<Task>('plannerTasks'), read<Booking>('plannerBookings'), read<Day>('plannerDays'), read<PersonSettings>('plannerPeople'), read<any>('operationsMembers'), read<Deliverable>('plannerDeliverables'),
   ]);
-  return { tasks, bookings, days, people: planningPeople(members, settings, bookings), deliverables };
+  return { tasks: withFinalDue(tasks, deliverables), bookings, days, people: planningPeople(members, settings, bookings), deliverables };
 };
 
 // `partial`: revert whatever is still untouched instead of refusing everything.

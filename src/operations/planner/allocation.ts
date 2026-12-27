@@ -9,7 +9,7 @@ import {
   taskSkillWeights, workloadRoom,
 } from './matching';
 import {
-  Allocation, Board, PlanError, Person, Task, Write, addDays, allocate, checkAllocation, creativeOf, dayLoad, effectiveDue,
+  Allocation, Board, PlanError, Person, Task, Write, addDays, allocate, checkAllocation, creativeOf, dayLoad, dueSource, effectiveDue,
   handoffReady, hours, isWeekend, isConfirmed, mixOf, planned, remaining,
 } from './model';
 
@@ -168,7 +168,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
     const due = effectiveDue(task);
     const result: TaskPlan = {
       taskId: task.id, status: 'unscheduled', need: remaining(board, task), placed: 0, shortfall: 0, due,
-      dueSource: task.trackerDue ? 'Tracker override' : !due ? 'Unknown' : task.due === task.sheetDue ? 'Deadline sheet' : 'Set by hand',
+      dueSource: dueSource(task),
       why: null, blockers: [], warnings: [], notes: [], choice: null, candidates: [],
     };
     results.set(task.id, result);
@@ -240,7 +240,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
     else if (m === undefined || excluded.has(pin.memberId)) reason = ['This person is not available to the plan'];
     else if (!x.task.stage || !people[m].eligibleStages.includes(x.task.stage)) reason = ['This person is not set up for this stage.'];
     else if (d < 0) reason = ['{date} is outside the planning window', { date: pin.date }];
-    else if (x.task.due && pin.date > effectiveDue(x.task)) reason = ['{date} is after the deadline', { date: pin.date }];
+    else if (effectiveDue(x.task) && pin.date > effectiveDue(x.task)) reason = ['{date} is after the deadline', { date: pin.date }];
     else if (!(pin.minutes > 0) || pin.minutes % 15) reason = ['Hours must be positive, in 15 minute steps.'];
     else if ((pinned.get(pin.taskId) ?? 0) + pin.minutes > x.need) reason = ['Pinned hours are more than the {hours} left', { hours: hours(x.need) }];
     else if (!cells[m * D + d].confirmed) reason = ['Availability on {date} is not confirmed', { date: pin.date }];
