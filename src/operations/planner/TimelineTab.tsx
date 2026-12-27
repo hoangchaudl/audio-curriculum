@@ -5,10 +5,10 @@ import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCh
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useLanguage, useT } from '../language';
 import {
-  Board, Booking, Deliverable, STAGES, STAGE_LABEL, Stage, addDays, dayId, dayLoad, deaccent, hours, isWeekend, mondayOf, remaining, todayInVietnam,
+  Board, Booking, Deliverable, STAGES, STAGE_LABEL, Stage, addDays, dayId, dayLoad, deaccent, holidayOn, hours, isWeekend, mondayOf, remaining, todayInVietnam,
 } from './model';
 import { Effort, HEALTH, Health, HealthKey, Item, closeDeliverable, health, itemName, listDeliverables, newDeliverableId, relatedBookings, saveDeliverable, suggest, toDoc } from './deliverables';
-import { Dialog, Field, Menu } from './dialogs';
+import { Dialog, Field, Menu, PTO_STRIPES } from './dialogs';
 import type { Run } from './Planner';
 import { LaunchSync } from './LaunchSync';
 
@@ -95,7 +95,6 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
     return true;
   });
   const attention = shown.filter(i => ['overdue', 'blocked', 'risk', 'allocate'].includes(healthById.get(i.id)!.key) && i.due && i.due <= days[days.length - 1]);
-  const off = (date: string) => board.people.length > 0 && board.people.every(p => dayLoad(board, p, date).capacity === 0) && !isWeekend(date);
 
   const reschedule = (id: string, due: string) => {
     const item = all.find(i => i.id === id);
@@ -191,7 +190,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
                 <th key={d} scope="col" className={`sticky top-0 z-20 bg-page border-b border-r p-2 ${d === today ? 'text-brand' : 'text-gray-600'}`}>
                   <span className="font-semibold">{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })}</span>{' '}
                   <b className={`text-base ${d === today ? 'rounded-full bg-brand text-white px-1.5' : ''}`}>{d.slice(8)}</b>
-                  {off(d) && <span className="block text-[11px] font-semibold">{t('Studio off')}</span>}
+                  {holidayOn(board, d) && <span className="block text-[11px] font-semibold">{t('Holiday')}</span>}
                 </th>
               ))}
             </tr>
@@ -205,7 +204,7 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
               {days.map(d => {
                 const due = shown.filter(i => i.due === d);
                 return (
-                  <td key={d} className={`align-top border-b-2 border-r p-1.5 ${isWeekend(d) || off(d) ? 'bg-gray-100/60' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, d)}>
+                  <td key={d} className={`align-top border-b-2 border-r p-1.5 ${holidayOn(board, d) ? PTO_STRIPES : isWeekend(d) ? 'bg-gray-100/60' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, d)}>
                     {!showDue ? (due.length > 0 && <b>{due.length}</b>) : due.map(dueCard)}
                     <button aria-label={t('New deliverable due {date}', { date: dm(d) })} onClick={() => setEditing({ due: d })} className="mt-1 w-full rounded-md text-gray-400 hover:bg-sky hover:text-navy">＋</button>
                   </td>
@@ -228,16 +227,17 @@ export const TimelineTab: React.FC<Props> = ({ board, run, busy, email, onBookin
                 {days.map(d => {
                   const load = dayLoad(board, p, d);
                   const mine = board.bookings.filter(b => b.memberId === p.id && b.date === d && !b.removal);
-                  const closed = isWeekend(d) || off(d);
+                  const holiday = holidayOn(board, d), closed = isWeekend(d) || holiday;
                   return (
-                    <td key={d} className={`align-top border-b border-r p-1.5 ${closed || load.status === 'pto' ? 'bg-gray-100/60' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, d, p.id)}>
+                    <td key={d} className={`align-top border-b border-r p-1.5 ${holiday || load.status === 'pto' ? PTO_STRIPES : closed ? 'bg-gray-100/60' : ''}`} onDragOver={e => e.preventDefault()} onDrop={e => drop(e, d, p.id)}>
                       {(load.capacity > 0 || load.booked > 0) ? (
                         <button className="w-full flex items-center gap-1.5 text-[11px]" onClick={() => onPerson(p.id, d)} title={t('Edit week')}>
                           <span className="flex-1 h-1 rounded bg-gray-100 overflow-hidden"><span className={`block h-full ${load.over ? 'bg-ember' : 'bg-brand/70'}`} style={{ width: `${load.capacity ? Math.min(100, (load.booked / load.capacity) * 100) : 100}%` }} /></span>
                           <span className={load.over ? 'text-ember font-bold' : 'text-gray-500'}>{load.over ? t('{hours} over', { hours: hours(load.over) }) : t('{hours} free', { hours: hours(load.free) })}{load.status === 'unknown' && '?'}</span>
                         </button>
                       ) : !closed && <button className="text-[11px] font-semibold text-gray-500" onClick={() => onPerson(p.id, d)}>{load.status === 'pto' ? 'PTO' : t('Not working')}</button>}
-                      {(load.wfh || (load.pto > 0 && load.status !== 'pto')) && <span className="block text-[10px] font-bold text-gray-500">{load.wfh && 'WFH '}{load.pto > 0 && load.status !== 'pto' && `PTO ${hours(load.pto)}`}</span>}
+                      {holiday && <span className="block text-[11px] font-semibold text-gray-500">{t('Holiday')}</span>}
+                      {!holiday && (load.wfh || (load.pto > 0 && load.status !== 'pto')) && <span className="block text-[10px] font-bold text-gray-500">{load.wfh && 'WFH '}{load.pto > 0 && load.status !== 'pto' && `PTO ${hours(load.pto)}`}</span>}
                       {mine.map(b => workCard(b))}
                       {!closed && <button aria-label={t('Add work for {name} on {date}', { name: p.name, date: dm(d) })} onClick={() => setAdding({ memberId: p.id, date: d })} className="mt-1 w-full rounded-md text-gray-400 hover:bg-sky hover:text-navy">＋</button>}
                     </td>

@@ -4,7 +4,7 @@ import type { OpsMember } from '../model';
 import {
   Allocation, Board, Write, addTasks, allocate, allocated, approve, checkAllocation, dayLoad, formatChanges, markEntered, mondayOf,
   pendingChanges, planningPeople, putTask, remaining, setLocked, taskIdOf, taskWarnings, todayInVietnam, trackerQueue, unallocate, handoffReady,
-  studioClosed, studioDays,
+  holidayOn, studioClosed, studioDays, workdays,
 } from './model';
 import { addAsSeparate, applySnapshot, guessMapping, keepTracker, parseDate, parseTable, readDeadlines, readSnapshot, reconcile, DEADLINE_FIELDS, TRACKER_FIELDS, TRACKER_TEMPLATE } from './imports';
 import { readHistory, titlesPerGenre } from './history';
@@ -99,6 +99,8 @@ describe('studio day off by hand', () => {
     const put = (b: Board, closed: boolean) => apply(b, studioDays(b, MON, closed).map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })));
     const off = put(empty(), true);
     expect(studioClosed(off, MON)).toBe(true);
+    expect([holidayOn(off, MON), holidayOn(off, TUE)]).toEqual([true, false]);
+    expect(workdays('2026-12-31', '2027-01-04')).toEqual(['2026-12-31', '2027-01-01', '2027-01-04']);
     expect(off.people.map(p => dayLoad(off, p, MON).status)).toEqual(off.people.map(() => 'off'));
     const back = put(off, false);
     expect(studioClosed(back, MON)).toBe(false);
