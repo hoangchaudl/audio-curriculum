@@ -1,7 +1,7 @@
 import { useT } from './language';
 import React, { useState } from 'react';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { CHECKLIST_KINDS, ContentType, Draft, OpsAccess, RESOURCE_KINDS, Route, SECTIONS, WORKFLOWS, draftFields, draftOf, validateDraft, categoryLabel } from './model';
+import { CHECKLIST_KINDS, ContentType, Draft, OpsAccess, RESOURCE_KINDS, Route, SECTIONS, WORKFLOWS, draftFields, draftOf, validateDraft, categoryLabel, OpsLogin } from './model';
 import { createDraft, friendlyError, saveContent } from './data';
 import { MarkdownEditor } from '../components/assessment/MarkdownEditor';
 import { Banner, ContentState, StatusBadge } from './pages';
@@ -19,6 +19,25 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode 
   );
 };
 
+const LoginFields: React.FC<{ id: string; value: OpsLogin; onChange: (v: OpsLogin) => void; onRemove: () => void }> = ({ id, value, onChange, onRemove }) => {
+  const t = useT();
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+      <Field label={t("Login")}><input maxLength={200} autoComplete="off" value={value.username} onChange={e => onChange({ ...value, username: e.target.value })} className={input} /></Field>
+      {/* div, not Field: a <label> would also name the eye button. */}
+      <div className="space-y-1">
+        <label htmlFor={id} className="block text-xs font-bold text-gray-600">{t("Password")}</label>
+        <div className="flex items-center gap-2">
+          <input id={id} type={shown ? 'text' : 'password'} maxLength={200} autoComplete="new-password" value={value.password} onChange={e => onChange({ ...value, password: e.target.value })} className={input} />
+          <PasswordToggle shown={shown} onToggle={() => setShown(!shown)} />
+        </div>
+      </div>
+      <button type="button" className={secondaryBtn} onClick={onRemove}>{t("Remove")}</button>
+    </div>
+  );
+};
+
 export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit' }>; uid: string; access: OpsAccess; content: ContentState }> = ({ route, uid, access, content }) => {
   const t = useT();
   const existing = route.page === 'edit' ? content.items.find(c => c.id === route.id) : undefined;
@@ -28,7 +47,6 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
   const [seeded, setSeeded] = useState(!!existing || route.page === 'new');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [restricted, setRestricted] = useState(!!existing?.restricted);
 
   // The listener may deliver the document after the first render.
@@ -101,16 +119,14 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
           {type === 'sop' && <Field label={t("Effective date (optional)")}><input type="date" value={d.effectiveDate} onChange={e => set('effectiveDate', e.target.value)} className={input} /></Field>}
         </div>
         {type === 'resource' && d.category === 'Tools' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label={t("Login")}><input maxLength={200} autoComplete="off" value={d.username ?? ''} onChange={e => set('username', e.target.value)} className={input} /></Field>
-            {/* div, not Field: a <label> would also name the eye button. */}
-            <div className="space-y-1">
-              <label htmlFor="resource-password" className="block text-xs font-bold text-gray-600">{t("Password")}</label>
-              <div className="flex items-center gap-2">
-                <input id="resource-password" type={showPassword ? 'text' : 'password'} maxLength={200} autoComplete="new-password" value={d.password ?? ''} onChange={e => set('password', e.target.value)} className={input} />
-                <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />
-              </div>
-            </div>
+          <div className="space-y-3">
+            {(d.logins ?? []).map((l, i) => (
+              // The count is in the key so removing a row re-masks every password.
+              <LoginFields key={`${i}/${d.logins!.length}`} id={`login${i}`} value={l}
+                onChange={v => set('logins', d.logins!.map((x, j) => (j === i ? v : x)))}
+                onRemove={() => set('logins', d.logins!.filter((_, j) => j !== i))} />
+            ))}
+            {(d.logins ?? []).length < 10 && <button type="button" className={secondaryBtn} onClick={() => set('logins', [...(d.logins ?? []), { username: '', password: '' }])}>{t("Add login")}</button>}
           </div>
         )}
         <fieldset>
@@ -138,7 +154,7 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
         <Field
           label={type === 'workshop' ? t('YouTube links') : type === 'sop' ? t('Reference links') : t('Links')}
           hint={type === 'resource'
-            ? t('One per line: "Label | https://…" or just the URL. A Google Drive file link downloads directly when clicked.')
+            ? t('One per line: "Label | https://…" or just the URL. A Google Drive file link downloads directly when clicked. A YouTube link plays on the page.')
             : t('One per line: "Label | https://…" or just the URL. Link to existing storage - no uploads.')}
         >
           <textarea rows={4} value={d.linksText} onChange={e => set('linksText', e.target.value)} className={`${input} font-mono`} />

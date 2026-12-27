@@ -280,6 +280,10 @@ export type ContentStatus = 'draft' | 'published' | 'archived';
 export interface OpsLink { label: string; url: string }
 
 // operationsContent/{id}: one model for every section, told apart by type.
+export interface OpsLogin { username: string; password: string }
+export const loginsOf = (c?: { logins?: OpsLogin[]; username?: string; password?: string }): OpsLogin[] =>
+  c?.logins?.length ? c.logins : c?.username || c?.password ? [{ username: c.username ?? '', password: c.password ?? '' }] : [];
+
 export interface OpsContent {
   id: string;
   type: ContentType;
@@ -296,7 +300,9 @@ export interface OpsContent {
   effectiveDate?: string; // YYYY-MM-DD
   links?: OpsLink[];
   items?: string[]; // checklist steps
-  // Shared login for a Tools resource. Plain text: anyone who can read the document can read it.
+  // Shared logins for a Tools resource. Plain text: anyone who can read the document can read them.
+  logins?: OpsLogin[];
+  // The single login saved before `logins` existed; read through loginsOf.
   username?: string;
   password?: string;
   // Client-only: true when the document lives in operationsLeadership (leadership and admins only).
@@ -419,7 +425,7 @@ export interface Draft {
   title: string; summary: string; body: string; category: string; workflows: string[];
   owner: string; effectiveDate: string; linksText: string; itemsText: string;
   namingCode?: string; namingPattern?: string; assignees?: string;
-  username?: string; password?: string;
+  logins?: OpsLogin[];
 }
 
 // Form validation; mirrors the size limits in firestore.rules.
@@ -436,7 +442,8 @@ export const validateDraft = (type: ContentType, d: Draft): string[] => {
   if (links.length > 50) errors.push('Use 50 links or fewer.');
   const items = parseItems(d.itemsText);
   if (type === 'checklist' && items.length === 0) errors.push('Add at least one checklist item.');
-  if ((d.username ?? '').length > 200 || (d.password ?? '').length > 200) errors.push('Keep the login and password under 200 characters.');
+  if ((d.logins ?? []).length > 10) errors.push('Use 10 logins or fewer.');
+  if ((d.logins ?? []).some(l => l.username.length > 200 || l.password.length > 200)) errors.push('Keep the login and password under 200 characters.');
   if (items.length > 200 || items.some(i => i.length > 500)) errors.push('Use up to 200 checklist items of 500 characters each.');
   if ((type === 'schedule' || type === 'resource') && links.length === 0) errors.push('Add at least one link.');
   if (type === 'workshop' && !links.some(l => workshopVideoId(l.url))) errors.push('Add at least one valid YouTube video link.');
@@ -458,7 +465,10 @@ export const draftFields = (type: ContentType, d: Draft) => {
     ...(type === 'naming' ? { namingCode: d.namingCode?.trim() ?? '', namingPattern: d.namingPattern?.trim() ?? '', assignees: assignedEmails(d.assignees ?? '').join('\n') } : {}),
     items: type === 'checklist' ? parseItems(d.itemsText) : [],
     // Always written for resources, so leaving the Tools category clears the saved login.
-    ...(type === 'resource' ? (d.category === 'Tools' ? { username: d.username?.trim() ?? '', password: d.password ?? '' } : { username: '', password: '' }) : {}),
+    ...(type === 'resource' ? {
+      logins: d.category === 'Tools' ? (d.logins ?? []).map(l => ({ username: l.username.trim(), password: l.password })).filter(l => l.username || l.password) : [],
+      username: '', password: '',
+    } : {}),
   };
   return fields;
 };
@@ -467,7 +477,7 @@ export const draftOf = (c?: OpsContent): Draft => ({
   title: c?.title ?? '', summary: c?.summary ?? '', body: c?.body ?? '', category: c?.category ?? '',
   workflows: c?.workflows ?? [], owner: c?.owner ?? '', effectiveDate: c?.effectiveDate ?? '',
   namingCode: c?.namingCode ?? '', namingPattern: c?.namingPattern ?? '', assignees: c?.assignees ?? '',
-  username: c?.username ?? '', password: c?.password ?? '',
+  logins: loginsOf(c),
   linksText: linksToText(c?.links), itemsText: (c?.items ?? []).join('\n'),
 });
 

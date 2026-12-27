@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, ClipboardCheck, ExternalLink, FileDown, FolderO
 import { card, input, primaryBtn, secondaryBtn, sectionTitle, Md } from '../components/assessment/ui';
 import {
   CHECKLIST_KINDS, ContentType, OpsAccess, OpsContent, RESOURCE_KINDS, categoryLabel, HIDDEN_SECTIONS, SECTIONS, WORKFLOWS,
-  byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection,
+  byUpdatedDesc, canEdit, draftFields, draftOf, driveDownloadUrl, isHttpUrl, miroEmbedUrl, sheetsEmbedUrl, matchesFilters, workshopVideoId, findItem, itemKey, canSeeSection, loginsOf, OpsLogin,
 } from './model';
 import { useHandoff } from './handoff/store';
 import { PasswordToggle } from './PasswordToggle';
@@ -63,20 +63,29 @@ const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^w
 
 // Each link as a button that says where it opens. A Google Drive file link
 // downloads directly (FileDown icon); anything else opens in a new tab.
-const Credentials: React.FC<{ c: OpsContent }> = ({ c }) => {
+const Credentials: React.FC<{ c: OpsContent }> = ({ c }) => (
+  <>{loginsOf(c).map((l, i) => <LoginView key={i} {...l} />)}</>
+);
+
+const LoginView: React.FC<OpsLogin> = ({ username, password }) => {
   const t = useT();
   const [shown, setShown] = useState(false);
-  if (!c.username && !c.password) return null;
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
-      {c.username && <><dt className="text-gray-500">{t("Login")}</dt><dd className="font-semibold text-gray-800 break-all">{c.username}</dd></>}
-      {c.password && <><dt className="text-gray-500">{t("Password")}</dt><dd className="flex items-center gap-2 font-semibold text-gray-800">
-        <span className="font-mono break-all">{shown ? c.password : '••••••••'}</span>
+      {username && <><dt className="text-gray-500">{t("Login")}</dt><dd className="font-semibold text-gray-800 break-all">{username}</dd></>}
+      {password && <><dt className="text-gray-500">{t("Password")}</dt><dd className="flex items-center gap-2 font-semibold text-gray-800">
+        <span className="font-mono break-all">{shown ? password : '••••••••'}</span>
         <PasswordToggle shown={shown} onToggle={() => setShown(!shown)} />
       </dd></>}
     </dl>
   );
 };
+
+// SOPs, workshops and resources play their YouTube links in place.
+const playsVideo = (c: OpsContent) => c.type === 'sop' || c.type === 'workshop' || c.type === 'resource';
+const VideoEmbed: React.FC<{ id: string; title: string }> = ({ id, title }) => (
+  <iframe className="w-full aspect-video rounded-xl" src={`https://www.youtube-nocookie.com/embed/${id}`} title={title} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+);
 
 const LinkList: React.FC<{ links?: OpsContent['links'] }> = ({ links }) => {
   const t = useT();
@@ -321,7 +330,8 @@ export const ListPage: React.FC<{ type: ContentType; uid: string; access: OpsAcc
                   {editor && <span className="pt-1.5"><StatusBadge status={c.status} /></span>}
                 </div>
                 {c.summary && <p className="text-sm text-gray-600">{c.summary}</p>}
-                <LinkList links={c.links} />
+                <LinkList links={c.type === 'resource' ? c.links?.filter(l => !workshopVideoId(l.url)) : c.links} />
+                {c.type === 'resource' && c.links?.map((l, i) => { const id = workshopVideoId(l.url); return id ? <VideoEmbed key={i} id={id} title={l.label || c.title} /> : null; })}
                 <Credentials c={c} />
                 <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-gray-500">
                   {c.category && <span className="font-semibold text-gray-600">{categoryLabel(c.category)}</span>}
@@ -407,8 +417,8 @@ export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; 
   const editor = canEdit(access);
   const admin = access === 'admin';
   const original = c.revisionOf ? content.items.find(x => x.id === c.revisionOf) : undefined;
-  // SOP videos play inline above, so only the other links stay in References.
-  const refLinks = c.type === 'sop' ? (c.links ?? []).filter(l => !workshopVideoId(l.url)) : (c.links ?? []);
+  // Videos play inline above, so only the other links stay in the list.
+  const refLinks = c.type === 'sop' || c.type === 'resource' ? (c.links ?? []).filter(l => !workshopVideoId(l.url)) : (c.links ?? []);
   const openRevision = c.status === 'published' ? content.items.find(x => x.revisionOf === c.id && x.status === 'draft') : undefined;
 
   const run = async (label: string, work: () => Promise<unknown>, after?: () => void) => {
@@ -484,11 +494,11 @@ export const DetailPage: React.FC<{ type: ContentType; id: string; uid: string; 
         <a href="#/naming" className={secondaryBtn}>{t('Open Naming Builder')}</a>
       </section>}
       {c.type === 'checklist' && <Checklist key={`${c.id}:${c.updatedAt}`} c={c} />}
-      {(c.type === 'workshop' || c.type === 'sop') && (c.links ?? []).map((link, i) => {
+      {playsVideo(c) && (c.links ?? []).map((link, i) => {
         const videoId = workshopVideoId(link.url);
         return videoId ? <section key={i} className={`${card} space-y-3`}>
           <h2 className={sectionTitle}>{link.label || c.title}</h2>
-          <iframe className="w-full aspect-video rounded-xl" src={`https://www.youtube-nocookie.com/embed/${videoId}`} title={link.label || c.title} loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+          <VideoEmbed id={videoId} title={link.label || c.title} />
           <a href={link.url} target="_blank" rel="noreferrer" className="text-sm text-[#2E9DF7] underline">{t("Watch on YouTube")}</a>
         </section> : null;
       })}
