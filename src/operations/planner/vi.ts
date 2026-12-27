@@ -627,7 +627,7 @@ export const PLANNER_VI: Record<string, string> = {
   'Has free time': 'Còn giờ trống',
   'Over capacity': 'Quá tải',
   'Clear filters': 'Xoá bộ lọc',
-  'Studio off': 'Studio nghỉ',
+  'Studio Off': 'Studio nghỉ',
   'Holiday': 'Nghỉ lễ',
   'Mark as holiday': 'Đánh dấu nghỉ lễ',
   '{count} working days · weekends are skipped': '{count} ngày làm việc · bỏ qua cuối tuần',
