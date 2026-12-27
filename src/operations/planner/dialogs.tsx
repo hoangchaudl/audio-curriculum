@@ -8,6 +8,7 @@ import {
   Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
   allocated, allocateDays, approve, checkDays, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
   pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
+  isDate, studioClosed, studioDays, workdays,
 } from './model';
 import {
   DEADLINE_FIELDS, Mapping, Snapshot, TRACKER_FIELDS, TRACKER_TEMPLATE, addAsSeparate, applyDeadlineChanges, applySnapshot,
@@ -38,6 +39,36 @@ export const Dialog: React.FC<{ title: string; onClose: () => void; error: strin
       {error && <div className="mb-3"><Banner tone="error">{t(error)}</Banner></div>}
       <div className="space-y-3">{children}</div>
     </dialog>
+  );
+};
+
+export const PTO_STRIPES = 'bg-[repeating-linear-gradient(-45deg,transparent,transparent_6px,rgb(128_128_128/.18)_6px,rgb(128_128_128/.18)_8px)]';
+
+export const StudioOffDialog: React.FC<Common> = ({ board, run, busy, error, onClose }) => {
+  const t = useT();
+  const [from, setFrom] = useState(todayInVietnam());
+  const [to, setTo] = useState(from);
+  const dates = isDate(from) && isDate(to) ? workdays(from, to) : [];
+  // Reopening only touches days closed by hand, so custom hours on other days stay.
+  const closed = dates.filter(d => studioClosed(board, d));
+  const booked = board.bookings.filter(b => !b.removal && dates.includes(b.date)).length;
+  const save = async (off: boolean) => {
+    const list = off ? dates : closed;
+    if (await run(off ? 'Mark studio off' : 'Reopen studio', b => list.flatMap(date => studioDays(b, date, off)).map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })))) onClose();
+  };
+  return (
+    <Dialog title={t('Studio off')} onClose={onClose} error={error}>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t('From')}><input type="date" value={from} onChange={e => { setFrom(e.target.value); if (to < e.target.value || to === from) setTo(e.target.value); }} className={input} /></Field>
+        <Field label={t('To')}><input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} className={input} /></Field>
+      </div>
+      <p className="text-xs text-gray-600">{t('{count} working days · weekends are skipped', { count: dates.length })}</p>
+      {booked > 0 && <p className="text-xs font-semibold text-ember">⚠ {t('{count} bookings are on those days and will show as over capacity.', { count: booked })}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy || !dates.length} onClick={() => save(true)} className={`${primaryBtn} disabled:opacity-50`}>{t('Mark as holiday')}</button>
+        <button disabled={busy || !closed.length} onClick={() => save(false)} className={`${secondaryBtn} disabled:opacity-50`}>{t('Reopen')}</button>
+      </div>
+    </Dialog>
   );
 };
 

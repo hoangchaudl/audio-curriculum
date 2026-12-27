@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Board, Deliverable, allocate, dayLoad, makeTask, planningPeople } from './model';
+import { Board, Deliverable, allocate, dayLoad, effectiveDue, makeTask, planningPeople, withFinalDue } from './model';
 import { closeDeliverable, createsCycle, health, listDeliverables, saveDeliverable, suggest } from './deliverables';
 
 const TODAY = '2026-12-28';
@@ -60,5 +60,28 @@ describe('deliverables', () => {
     expect((writes[1].data as Board['tasks'][number]).completedAt).toBe(TODAY);
     const holiday = board({ days: [{ id: 'an_2027-01-01', memberId: 'an', date: '2027-01-01', capacityMinutes: 0, ptoMinutes: 0, meetingMinutes: 0, wfh: false }] });
     expect(dayLoad(holiday, people.find(p => p.id === 'an')!, '2027-01-01').capacity).toBe(0);
+  });
+});
+
+describe('mix due date from [F]', () => {
+  const mix = makeTask({ title: 'Fog', kind: 'trailer', label: '10', stage: 'mix', estimatedMinutes: 120, deliverableId: 'm' });
+  const final = doc('cal.f', { title: 'Fog', label: 'E10', milestone: 'F', due: '2027-01-08' });
+  const due = (t: typeof mix, d: Deliverable[]) => effectiveDue(withFinalDue([t], d)[0]);
+  it('takes the [F] date of the same title and episode', () => {
+    expect(due(mix, [final])).toBe('2027-01-08');
+    expect(due({ ...mix, due: '2026-12-30' }, [final])).toBe('2027-01-08');
+    expect(due(mix, [{ ...final, label: 'E11' }])).toBe('');
+    expect(due({ ...mix, stage: 'creative' }, [final])).toBe('');
+  });
+  it('covers each episode of a combined [F], earliest first', () => {
+    const at = (label: string, d: Deliverable[]) => due({ ...mix, label }, d);
+    for (const label of ['4-5-6', 'E4 -6', '4&5, 6']) for (const e of ['4', '5', '6']) expect(at(e, [{ ...final, label }])).toBe('2027-01-08');
+    expect(at('7', [{ ...final, label: '4-5-6' }])).toBe('');
+    expect(at('5', [{ ...final, label: '4-5-6' }, { ...final, label: '5', due: '2027-01-05' }])).toBe('2027-01-05');
+  });
+  it('keeps a hand-set or Tracker date, and drops a stale [F] date', () => {
+    expect(due({ ...mix, due: '2027-01-02', dueReason: 'moved' }, [final])).toBe('2027-01-02');
+    expect(due({ ...mix, trackerDue: '2027-01-03' }, [final])).toBe('2027-01-03');
+    expect(due({ ...mix, finalDue: '2027-01-08' }, [{ ...final, cancelled: true }])).toBe('');
   });
 });

@@ -12,6 +12,7 @@ import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
   TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mixOf, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
+  holidayOn,
 } from './model';
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
@@ -19,7 +20,7 @@ import { useLibrary } from './libraryData';
 import type { Candidate } from './matching';
 import { SuggestDialog } from './SuggestDialog';
 import { AutoAllocate, Ghost, ghostStyle } from './AutoAllocate';
-import { AllocateDialog, DeadlineImport, PersonDialog, ReviewDialog, SnapshotImport, TaskDialog, Menu } from './dialogs';
+import { AllocateDialog, DeadlineImport, PTO_STRIPES, PersonDialog, ReviewDialog, SnapshotImport, StudioOffDialog, TaskDialog, Menu } from './dialogs';
 import { LogDialog, LogSummary } from './TimeLogs';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
@@ -32,7 +33,7 @@ type Open =
   | { kind: 'suggest'; taskId: string }
   | { kind: 'task'; taskId?: string }
   | { kind: 'person'; memberId: string; monday?: string }
-  | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' };
+  | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' } | { kind: 'studio' };
 
 const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
 const STAGE_COLOR: Record<string, string> = {
@@ -42,7 +43,6 @@ const STAGE_COLOR: Record<string, string> = {
   internal: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500',
 };
 const chip = 'text-[10px] font-bold rounded-full px-1.5 py-0.5 whitespace-nowrap';
-const PTO_STRIPES = 'bg-[repeating-linear-gradient(-45deg,transparent,transparent_6px,rgb(128_128_128/.18)_6px,rgb(128_128_128/.18)_8px)]';
 
 const menuItem = 'text-left text-sm font-semibold rounded-lg px-2 py-1.5 hover:bg-sky hover:text-navy';
 
@@ -228,6 +228,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
           <button onClick={() => setOpen({ kind: 'logs' })} className={menuItem}>{t('Time Logged')}</button>
           <button onClick={() => setOpen({ kind: 'deadlines' })} className={menuItem}>{t('Import Deadlines')}</button>
           <button onClick={() => setOpen({ kind: 'snapshot' })} className={menuItem}>{t('Import Tracker Snapshot')}</button>
+          <button onClick={() => setOpen({ kind: 'studio' })} className={menuItem}>{t('Studio off')}</button>
         </Menu>
         <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review changes')} ({pending + queue + conflicts.length})</button>
         <button onClick={() => { setTab('schedule'); startAuto(); }} disabled={refreshing} aria-pressed={auto} className={secondaryBtn}>{refreshing ? t('Refreshing attendance…') : t('Auto Allocate')}{picked.size > 0 && ` (${picked.size})`}</button>
@@ -323,7 +324,9 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
             <thead>
               <tr>
                 <th scope="col" className="sticky left-0 z-10 w-44 bg-page text-left p-2 border-b border-r">{t('Team')} · {people.length}</th>
-                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}</th>)}
+                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}
+                  {holidayOn(board, d) && <span className="block text-[11px]">{t('Holiday')}</span>}
+                </th>)}
               </tr>
             </thead>
             <tbody>
@@ -343,15 +346,17 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                     {days.map((date, i) => {
                       const load = loads[i];
                       const mine = shownBookings.filter(b => b.memberId === p.id && b.date === date);
+                      const holiday = holidayOn(board, date);
                       return (
-                        <td key={date} className={`align-top p-1.5 border-b border-r h-24 ${load.status === 'pto' ? PTO_STRIPES : ''}`}
+                        <td key={date} className={`align-top p-1.5 border-b border-r h-24 ${load.status === 'pto' || holiday ? PTO_STRIPES : ''}`}
                           onDragOver={e => e.preventDefault()} onDrop={e => drop(e, p.id, date)}>
                           <button
                             disabled={!selected}
                             onClick={() => setOpen({ kind: 'allocate', taskId: selected, memberId: p.id, date })}
                             aria-label={t('{name}, {date}: place the selected task', { name: p.name, date: shortDay(date) })}
                             className={`w-full text-left rounded-md px-1 py-0.5 font-semibold enabled:hover:bg-sky enabled:ring-1 enabled:ring-brand/40 ${load.over ? 'text-ember' : 'text-gray-500'}`}>
-                            {load.status === 'pto' ? 'PTO'
+                            {holiday && !load.booked ? t('Holiday')
+                              : load.status === 'pto' ? 'PTO'
                               : load.status === 'off' ? t('Not planned')
                               : load.over ? t('{hours} over', { hours: hours(load.over) })
                               : load.status === 'unknown' ? <><span aria-hidden="true" title={t('Unknown')}>–</span><span className="sr-only">{t('Unknown')}</span></>
@@ -359,7 +364,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                               : t('{hours} left', { hours: hours(load.free) })}
                           </button>
                           <span className="flex gap-1">
-                            {load.wfh && <span className={`${chip} bg-sky text-navy`}>WFH {halfLabel(board.days.find(x => x.id === dayId(p.id, date)), 'wfh')}</span>}
+                            {!holiday && load.wfh && <span className={`${chip} bg-sky text-navy`}>WFH {halfLabel(board.days.find(x => x.id === dayId(p.id, date)), 'wfh')}</span>}
                             {load.pto > 0 && load.status !== 'pto' && <span className={`${chip} bg-rose text-ember`}>PTO {halfLabel(board.days.find(x => x.id === dayId(p.id, date)), 'pto') || hours(load.pto)}</span>}
                           </span>
                           {ghosts.filter(g => g.memberId === p.id && g.date === date && (!q || deaccent(g.title).includes(q))
@@ -421,6 +426,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         onReview={() => { setOpen({ kind: 'review' }); setError(''); }} onSnapshot={() => { setOpen({ kind: 'snapshot' }); setError(''); }} />}
       {open?.kind === 'logs' && <LogSummary board={board} logs={logs} onClose={() => setOpen(null)} />}
       {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'studio' && <StudioOffDialog board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'review' && <ReviewDialog board={board} latest={latest} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
     </div>
   );

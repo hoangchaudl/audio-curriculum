@@ -4,6 +4,7 @@ import type { OpsMember } from '../model';
 import {
   Allocation, Board, Write, addTasks, allocate, allocated, approve, checkAllocation, dayLoad, formatChanges, markEntered, mondayOf,
   pendingChanges, planningPeople, putTask, remaining, setLocked, taskIdOf, taskWarnings, todayInVietnam, trackerQueue, unallocate, handoffReady,
+  holidayOn, studioClosed, studioDays, workdays,
 } from './model';
 import { addAsSeparate, applySnapshot, guessMapping, keepTracker, parseDate, parseTable, readDeadlines, readSnapshot, reconcile, DEADLINE_FIELDS, TRACKER_FIELDS, TRACKER_TEMPLATE } from './imports';
 import { readHistory, titlesPerGenre } from './history';
@@ -90,6 +91,20 @@ describe('capacity', () => {
     expect(errorsOf(b, { taskId: mix })).toContain('This person is not set up for this stage.');
     expect(() => alloc(b, { date: WED })).toThrow('Write a reason');
     expect(alloc(b, { date: WED }, 'client moved').bookings).toHaveLength(1);
+  });
+});
+
+describe('studio day off by hand', () => {
+  it('closes the date for everyone and reopens it to usual hours', () => {
+    const put = (b: Board, closed: boolean) => apply(b, studioDays(b, MON, closed).map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })));
+    const off = put(empty(), true);
+    expect(studioClosed(off, MON)).toBe(true);
+    expect([holidayOn(off, MON), holidayOn(off, TUE)]).toEqual([true, false]);
+    expect(workdays('2026-12-31', '2027-01-04')).toEqual(['2026-12-31', '2027-01-01', '2027-01-04']);
+    expect(off.people.map(p => dayLoad(off, p, MON).status)).toEqual(off.people.map(() => 'off'));
+    const back = put(off, false);
+    expect(studioClosed(back, MON)).toBe(false);
+    expect(dayLoad(back, back.people[0], MON)).toMatchObject({ capacity: 480, status: 'unknown' });
   });
 });
 

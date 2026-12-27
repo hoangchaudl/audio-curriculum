@@ -32,6 +32,7 @@ export interface Task {
   due: string; // YYYY-MM-DD, '' = unknown
   sheetDue: string; // what the deadline sheet says
   trackerDue: string; // a Tracker override seen in a snapshot wins over `due`
+  finalDue?: string; // Mix/Master only: the "[F]" date of the same name, set again on every read (withFinalDue)
   dueReason: string;
   assetsReady: boolean;
   version: number; // Creative delivery version
@@ -179,6 +180,28 @@ export const dayLoad = (board: Board, person: Person, date: string, ignore?: str
   return { capacity, booked, free: Math.max(0, capacity - booked), over: Math.max(0, booked - capacity), holiday: closed > 0, status, wfh: !!(day?.wfh || cal?.wfhAm || cal?.wfhPm), pto };
 };
 
+// A studio-wide day off entered by hand, for holidays the team calendar does not carry:
+// working hours 0 for everyone, so it needs no field or rule of its own.
+// shortcut: reopening returns everyone to their usual hours; custom hours for that date are lost.
+export const studioClosed = (board: Board, date: string) =>
+  board.people.length > 0 && board.people.every(p => board.days.find(d => d.id === dayId(p.id, date))?.capacityMinutes === 0);
+export const studioDays = (board: Board, date: string, closed: boolean): Day[] => board.people.map(p => {
+  const id = dayId(p.id, date);
+  // A new record vouches for nothing else about the day.
+  const day = board.days.find(d => d.id === id) ?? { id, memberId: p.id, date, capacityMinutes: null, ptoMinutes: 0, meetingMinutes: 0, wfh: false, confirmed: false };
+  return { ...day, capacityMinutes: closed ? 0 : null };
+});
+
+// Closed for the whole studio, by hand or by the calendar: drawn as a holiday.
+export const holidayOn = (board: Board, date: string) => studioClosed(board, date)
+  || (!isWeekend(date) && board.people.length > 0 && board.people.every(p => { const l = dayLoad(board, p, date); return l.holiday && !l.capacity; }));
+export const workdays = (from: string, to: string) => {
+  const out: string[] = [];
+  // shortcut: stops after 100 days, far past any holiday; a longer range is a typo.
+  for (let d = from, i = 0; d <= to && i < 100; d = addDays(d, 1), i++) if (!isWeekend(d)) out.push(d);
+  return out;
+};
+
 // Which half to print beside a badge: '', 'AM' or 'PM'. A full day or a hand-entered amount has none.
 export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
   const c = calendarOf(day);
@@ -190,7 +213,38 @@ export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
 export const allocated = (board: Board, taskId: string, ignore?: string) =>
   board.bookings.filter(b => b.taskId === taskId && active(b) && b.id !== ignore).reduce((s, b) => s + b.minutes, 0);
 export const remaining = (board: Board, task: Task) => Math.max(0, task.estimatedMinutes - allocated(board, task.id));
-export const effectiveDue = (task: Task) => task.trackerDue || task.due;
+export const effectiveDue = (task: Task) => task.trackerDue || (task.dueReason ? task.due : task.finalDue || task.due);
+
+export const dueSource = (task: Task) =>
+  task.trackerDue ? 'Tracker override' : !effectiveDue(task) ? 'Unknown'
+  : !task.dueReason && task.finalDue ? 'Launch Calendar [F]' : task.due === task.sheetDue ? 'Deadline sheet' : 'Set by hand';
+
+// "E10" is ["10"]; "4-6" is ["4","5","6"]; "4&5" is ["4","5"]. Anything else ("T4B") is compared whole.
+const episodes = (label: string): string[] => {
+  if (!/^\s*E?\d+(\s*[-&,]\s*E?\d+)*\s*$/i.test(label)) return [slug(label)];
+  return label.split(/[&,]/).flatMap(part => {
+    const n = part.match(/\d+/g)!.map(Number), from = Math.min(...n), to = Math.max(...n);
+    // A span this wide is a typo, not a batch: keep only the numbers written.
+    return (to - from > 100 ? n : Array.from({ length: to - from + 1 }, (_, i) => from + i)).map(String);
+  });
+};
+
+// A Mix/Master task is due on the "[F]" delivery of the same title that covers its episode;
+// where several do, the earliest. Any stored finalDue is dropped first, so none goes stale.
+export const withFinalDue = (tasks: Task[], deliverables: Deliverable[]): Task[] => {
+  const finals = new Map<string, string>();
+  for (const d of deliverables) {
+    if (d.cancelled || !d.due || d.milestone.trim().toUpperCase() !== 'F') continue;
+    for (const e of episodes(d.label)) {
+      const key = `${slug(d.title)}|${e}`;
+      if (!finals.has(key) || d.due < finals.get(key)!) finals.set(key, d.due);
+    }
+  }
+  return tasks.map(({ finalDue: _old, ...t }) => {
+    const due = t.stage === 'mix' ? episodes(t.label).map(e => finals.get(`${slug(t.title)}|${e}`)).filter(Boolean).sort()[0] : undefined;
+    return due ? { ...t, finalDue: due } : t;
+  });
+};
 
 export const creativeOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'creative');

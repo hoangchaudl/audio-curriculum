@@ -2,7 +2,7 @@
 // History says who reported working on what. It says nothing about hours, skill or current ownership.
 import { isHttpUrl } from '../model';
 import { formatOf, genresOf } from './history';
-import { slug } from './model';
+import { Booking, KIND_LABEL, Task, TimeLog, slug } from './model';
 
 export type Format = 'episode' | 'trailer' | 'pilot' | 'sfx';
 export const FORMATS: Format[] = ['episode', 'trailer', 'pilot', 'sfx'];
@@ -354,4 +354,59 @@ export const relatedExperience = (lib: Library, task: { titleId: string; title: 
     if (shared.length) similar.push({ credit, title, tags: shared });
   }
   return { title: own, tags, same, similar };
+};
+
+// ----- credits from finished planner tasks -----
+export interface Suggestion { credit: Credit; loadedV: number; newTitle: LibraryTitle | null }
+
+// What finished work says each person did, that the library does not say yet. Nothing is written until a lead approves.
+// One planner credit per person, title and role; its scope lists the task labels already decided on.
+// shortcut: labels are compared as written, so a hand-rewritten scope ("68-69") is suggested again.
+export const fromPlanner = (lib: Library, board: { tasks: Task[]; bookings: Booking[] }, logs: TimeLog[], nameOf: (memberId: string) => string): Suggestion[] => {
+  const found = new Map<string, { memberId: string; title: LibraryTitle; isNew: boolean; role: Role; labels: string[]; formats: Format[] }>();
+  for (const task of board.tasks) {
+    const role: Role = task.stage === 'creative' ? 'creative' : task.stage === 'mix' ? 'mix' : '';
+    if (!task.completedAt || task.scope === 'internal' || !role || !slug(task.title)) continue;
+    // Logged time is who really worked; a task with none falls back to its agreed bookings.
+    const logged = logs.filter(l => l.taskId === task.id).map(l => l.memberId);
+    const who = uniq(logged.length ? logged : board.bookings.filter(b => b.taskId === task.id && b.state !== 'draft' && b.removal !== 'approved').map(b => b.memberId));
+    const known = findTitle(lib.titles, task);
+    const title = known ?? { ...blankTitle(slug(task.title), task.title.trim()), genreTags: task.genreTags };
+    for (const memberId of who) {
+      const id = `task.${slug(memberId)}.${title.id}.${role}`;
+      const x = found.get(id) ?? { memberId, title, isNew: !known, role, labels: [], formats: [] };
+      x.labels = uniq([...x.labels, (task.label || KIND_LABEL[task.kind]).replace(/,/g, ' ').trim()]);
+      if (task.kind !== 'other') x.formats = uniq([...x.formats, task.kind]);
+      found.set(id, x);
+    }
+  }
+  return [...found].flatMap(([id, x]) => {
+    const old = lib.credits.find(c => c.id === id);
+    const had = old?.scope.split(',').map(s => s.trim()).filter(Boolean) ?? [];
+    const added = x.labels.filter(l => !had.includes(l)).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+    if (!added.length) return [];
+    const credit: Credit = {
+      id, memberId: x.memberId, memberName: nameOf(x.memberId), titleId: x.title.id, role: x.role, status: 'done',
+      formats: uniq([...(old?.formats ?? []), ...x.formats]), scope: [...had, ...added].join(', ').slice(0, 500),
+      note: old?.note ?? '', archived: false, edited: true, src: null, v: old?.v ?? 0,
+    };
+    return [{ credit, loadedV: old?.v ?? 0, newTitle: x.isNew ? x.title : null }];
+  });
+};
+
+// ----- genre from a WEBTOON link -----
+const WEBTOON_GENRE: Record<string, string> = {
+  action: 'Action', comedy: 'Comedy', drama: 'Drama', fantasy: 'Fantasy', historical: 'Historical', horror: 'Horror', mystery: 'Mystery',
+  romance: 'Romance', sf: 'Sci-fi', 'slice-of-life': 'Slice of life', sports: 'Sports', 'super-hero': 'Superhero', supernatural: 'Supernatural', thriller: 'Thriller',
+};
+// The genre is the path part of the link: webtoons.com/en/{genre}/{series}. Canvas links carry none.
+export const genreFromUrl = (url: string): string => {
+  try {
+    const u = new URL(url);
+    return /(^|\.)webtoons\.com$/.test(u.hostname) ? WEBTOON_GENRE[u.pathname.split('/')[2]] ?? '' : '';
+  } catch { return ''; }
+};
+export const suggestedGenres = (links: string[], has: string[]) => {
+  const mine = new Set(has.map(nameKey));
+  return uniq(links.map(genreFromUrl).filter(g => g && !mine.has(nameKey(g))));
 };
