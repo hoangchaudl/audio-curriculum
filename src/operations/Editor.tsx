@@ -1,11 +1,12 @@
 import { useT } from './language';
 import React, { useState } from 'react';
 import { card, input, primaryBtn, secondaryBtn } from '../components/assessment/ui';
-import { CHECKLIST_KINDS, ContentType, Draft, OpsAccess, RESOURCE_KINDS, Route, SECTIONS, WORKFLOWS, draftFields, draftOf, validateDraft } from './model';
+import { CHECKLIST_KINDS, ContentType, Draft, OpsAccess, RESOURCE_KINDS, Route, SECTIONS, WORKFLOWS, draftFields, draftOf, validateDraft, categoryLabel } from './model';
 import { createDraft, friendlyError, saveContent } from './data';
 import { MarkdownEditor } from '../components/assessment/MarkdownEditor';
 import { Banner, ContentState, StatusBadge } from './pages';
 import { catalogTitle, useTitleCatalog } from './titleCatalog';
+import { PasswordToggle } from './PasswordToggle';
 
 const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => {
   const t = useT();
@@ -27,6 +28,7 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
   const [seeded, setSeeded] = useState(!!existing || route.page === 'new');
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [restricted, setRestricted] = useState(!!existing?.restricted);
 
   // The listener may deliver the document after the first render.
@@ -91,13 +93,26 @@ export const EditorPage: React.FC<{ route: Extract<Route, { page: 'new' | 'edit'
             {categoryOptions ? (
               <select value={d.category} onChange={e => set('category', e.target.value)} className={input}>
                 <option value="">{t("None")}</option>
-                {categoryOptions.map(c => <option key={c} value={c}>{t(c)}</option>)}
+                {categoryOptions.map(c => <option key={c} value={c}>{t(categoryLabel(c))}</option>)}
               </select>
             ) : <input maxLength={100} value={d.category} onChange={e => set('category', e.target.value)} className={input} placeholder={t("e.g. Mixing")} />}
           </Field>
           <Field label={t("Owner")}><input maxLength={100} value={d.owner} onChange={e => set('owner', e.target.value)} className={input} placeholder={t("Person or team")} /></Field>
           {type === 'sop' && <Field label={t("Effective date (optional)")}><input type="date" value={d.effectiveDate} onChange={e => set('effectiveDate', e.target.value)} className={input} /></Field>}
         </div>
+        {type === 'resource' && d.category === 'Tools' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label={t("Login")}><input maxLength={200} autoComplete="off" value={d.username ?? ''} onChange={e => set('username', e.target.value)} className={input} /></Field>
+            {/* div, not Field: a <label> would also name the eye button. */}
+            <div className="space-y-1">
+              <label htmlFor="resource-password" className="block text-xs font-bold text-gray-600">{t("Password")}</label>
+              <div className="flex items-center gap-2">
+                <input id="resource-password" type={showPassword ? 'text' : 'password'} maxLength={200} autoComplete="new-password" value={d.password ?? ''} onChange={e => set('password', e.target.value)} className={input} />
+                <PasswordToggle shown={showPassword} onToggle={() => setShowPassword(!showPassword)} />
+              </div>
+            </div>
+          </div>
+        )}
         <fieldset>
           <legend className="text-xs font-bold text-gray-600 mb-1">{t("Workflows")}</legend>
           <div className="flex flex-wrap gap-4">

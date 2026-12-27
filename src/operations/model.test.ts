@@ -59,6 +59,9 @@ describe('validateDraft', () => {
   it('drops checklist items from non-checklists', () => {
     expect(draftFields('sop', draft({ itemsText: 'a\nb' })).items).toEqual([]);
     expect(draftFields('checklist', draft({ itemsText: ' a \n\nb' })).items).toEqual(['a', 'b']);
+    const login = { username: ' team ', password: 'test-only' };
+    expect(draftFields('resource', draft({ ...login, category: 'Tools' }))).toMatchObject({ username: 'team', password: 'test-only' });
+    expect(draftFields('resource', draft({ ...login, category: 'Reference' }))).toMatchObject({ username: '', password: '' });
   });
 });
 
