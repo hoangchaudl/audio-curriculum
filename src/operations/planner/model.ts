@@ -229,19 +229,31 @@ const episodes = (label: string): string[] => {
   });
 };
 
+// The calendar shortens titles ("Teenage Mer" for "Teenage Mercenary", "Scale Hunter" for "Scale
+// Hunters"): same number of words, at least two, each the start of the other (3 letters or more).
+const shortens = (a: string, b: string) => {
+  const x = a.split('-'), y = b.split('-');
+  return x.length > 1 && x.length === y.length
+    && x.every((w, i) => w === y[i] || (Math.min(w.length, y[i].length) >= 3 && (w.startsWith(y[i]) || y[i].startsWith(w))));
+};
+
 // A Mix/Master task is due on the "[F]" delivery of the same title that covers its episode;
-// where several do, the earliest. Any stored finalDue is dropped first, so none goes stale.
+// where several do, the earliest. The full title wins over a shortened one, and a shortened one
+// that fits two titles gives no date. Any stored finalDue is dropped first, so none goes stale.
 export const withFinalDue = (tasks: Task[], deliverables: Deliverable[]): Task[] => {
-  const finals = new Map<string, string>();
+  const finals = new Map<string, { title: string; due: string }[]>();
   for (const d of deliverables) {
     if (d.cancelled || !d.due || d.milestone.trim().toUpperCase() !== 'F') continue;
-    for (const e of episodes(d.label)) {
-      const key = `${slug(d.title)}|${e}`;
-      if (!finals.has(key) || d.due < finals.get(key)!) finals.set(key, d.due);
-    }
+    for (const e of episodes(d.label)) finals.set(e, [...(finals.get(e) ?? []), { title: slug(d.title), due: d.due }]);
   }
+  const dueOf = (title: string, episode: string) => {
+    const all = finals.get(episode) ?? [];
+    let hits = all.filter(f => f.title === title);
+    if (!hits.length) hits = all.filter(f => shortens(f.title, title));
+    return new Set(hits.map(f => f.title)).size === 1 ? hits.map(f => f.due).sort()[0] : undefined;
+  };
   return tasks.map(({ finalDue: _old, ...t }) => {
-    const due = t.stage === 'mix' ? episodes(t.label).map(e => finals.get(`${slug(t.title)}|${e}`)).filter(Boolean).sort()[0] : undefined;
+    const due = t.stage === 'mix' ? episodes(t.label).map(e => dueOf(slug(t.title), e)).filter(Boolean).sort()[0] : undefined;
     return due ? { ...t, finalDue: due } : t;
   });
 };
