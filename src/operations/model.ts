@@ -331,6 +331,10 @@ export const SECTIONS: Record<ContentType, { path: string; label: string; singul
 export const isProducerView = (a: OpsAccess, title?: OpsTitle) => a === 'member' && title === 'story_producer';
 export const canSeeSection = (a: OpsAccess, type: ContentType, title?: OpsTitle) =>
   isProducerView(a, title) ? type === 'sop' : a !== 'member' || !['workshop', 'naming', 'schedule'].includes(type);
+// Sound designers and audio engineers get no Training Program link. Presentation only.
+export const isCraftTitle = (title?: OpsTitle) => title === 'sound_designer' || title === 'audio_engineer';
+// The Resource Planner is the Audio Lead's alone for now. Menu and URL only: firestore.rules is unchanged.
+export const canSeePlanner = (email: string) => email === 'chau@story.co';
 // Left out of the menu and Home for everyone. Their pages still open by URL, and the data stays
 // (the Naming Builder reads title assignments). Remove a type here to bring it back.
 export const HIDDEN_SECTIONS: ContentType[] = ['schedule', 'workshop', 'naming'];
