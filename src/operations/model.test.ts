@@ -59,9 +59,11 @@ describe('validateDraft', () => {
   it('drops checklist items from non-checklists', () => {
     expect(draftFields('sop', draft({ itemsText: 'a\nb' })).items).toEqual([]);
     expect(draftFields('checklist', draft({ itemsText: ' a \n\nb' })).items).toEqual(['a', 'b']);
-    const login = { username: ' team ', password: 'test-only' };
-    expect(draftFields('resource', draft({ ...login, category: 'Tools' }))).toMatchObject({ username: 'team', password: 'test-only' });
-    expect(draftFields('resource', draft({ ...login, category: 'Reference' }))).toMatchObject({ username: '', password: '' });
+    const logins = [{ username: ' team ', password: 'test-only' }, { username: '', password: '' }, { username: 'two', password: '' }];
+    expect(draftFields('resource', draft({ logins, category: 'Tools' })).logins).toEqual([{ username: 'team', password: 'test-only' }, { username: 'two', password: '' }]);
+    expect(draftFields('resource', draft({ logins, category: 'Reference' })).logins).toEqual([]);
+    // A login saved before `logins` existed survives an edit.
+    expect(draftOf({ username: 'old', password: 'test-only' } as OpsContent).logins).toEqual([{ username: 'old', password: 'test-only' }]);
   });
 });
 

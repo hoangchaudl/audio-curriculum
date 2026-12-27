@@ -123,6 +123,9 @@ describe('operations: editors', () => {
     await assertSucceeds(getDocs(collection(e, 'operationsContent')));
     await assertSucceeds(updateDoc(doc(e, 'operationsContent/new'), edit('editor', { username: 'team', password: 'test-only' })));
     await assertFails(updateDoc(doc(e, 'operationsContent/new'), edit('editor', { password: 'x'.repeat(201) })));
+    const login = { username: 'team', password: 'test-only' };
+    await assertSucceeds(updateDoc(doc(e, 'operationsContent/new'), edit('editor', { logins: [login, login] })));
+    await assertFails(updateDoc(doc(e, 'operationsContent/new'), edit('editor', { logins: Array(11).fill(login) })));
     await assertSucceeds(deleteDoc(doc(e, 'operationsContent/new')));
   });
   it('cannot publish, archive, or create pre-published content', async () => {
