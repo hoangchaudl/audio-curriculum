@@ -27,6 +27,7 @@ import { LogSummary } from './TimeLogs';
 import { MyTasks } from './MyTasks';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
+import { ReadinessLab } from './ReadinessLab';
 import { TimelineTab } from './TimelineTab';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
@@ -101,7 +102,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [auto, setAuto] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [tab, setTab] = useState<'timeline' | 'schedule' | 'mine' | 'forecast' | 'spock'>('timeline');
+  const [tab, setTab] = useState<'lab' | 'timeline' | 'schedule' | 'mine' | 'forecast' | 'spock'>('timeline');
   const spock = useSpockConfig();
   const [person, setViewing] = useState('');
   const viewing = person || board.people[0]?.id || '';
@@ -182,8 +183,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         <button onClick={() => setOpen({ kind: 'task' })} className={primaryBtn}>＋ {t('New Task')}</button>
       </header>
 
-      <nav className="flex gap-1 border-b" aria-label={t('Planner views')}>
-        {([['timeline', 'Timeline'], ['schedule', 'Schedule Board'], ['mine', 'My Tasks'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
+      <nav className="flex flex-wrap gap-1 border-b" aria-label={t('Planner views')}>
+        {([['timeline', 'Timeline'], ['lab', 'Readiness Lab'], ['schedule', 'Schedule Board'], ['mine', 'My Tasks'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
@@ -191,6 +192,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {error && <Banner tone="error">{t(error)}</Banner>}
       {spock.error && <Banner tone="error">{t(spock.error)}</Banner>}
       {attendanceNote && <Banner>{t(attendanceNote.text, attendanceNote.values)}</Banner>}
+      {tab === 'lab' && <ReadinessLab />}
       {tab === 'spock' && <SpockSync board={board} config={spock.config} email={email} run={run} busy={busy} />}
       {tab === 'mine' && <>
         {/* What one member sees. Read only: progress and time are theirs to write. */}
