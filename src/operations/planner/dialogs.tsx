@@ -57,7 +57,7 @@ export const StudioOffDialog: React.FC<Common> = ({ board, run, busy, error, onC
     if (await run(off ? 'Mark studio off' : 'Reopen studio', b => list.flatMap(date => studioDays(b, date, off)).map(d => ({ col: 'plannerDays' as const, id: d.id, data: d })))) onClose();
   };
   return (
-    <Dialog title={t('Studio off')} onClose={onClose} error={error}>
+    <Dialog title={t('Studio Off')} onClose={onClose} error={error}>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t('From')}><input type="date" value={from} onChange={e => { setFrom(e.target.value); if (to < e.target.value || to === from) setTo(e.target.value); }} className={input} /></Field>
         <Field label={t('To')}><input type="date" min={from} value={to} onChange={e => setTo(e.target.value)} className={input} /></Field>

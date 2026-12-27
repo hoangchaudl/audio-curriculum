@@ -228,7 +228,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
           <button onClick={() => setOpen({ kind: 'logs' })} className={menuItem}>{t('Time Logged')}</button>
           <button onClick={() => setOpen({ kind: 'deadlines' })} className={menuItem}>{t('Import Deadlines')}</button>
           <button onClick={() => setOpen({ kind: 'snapshot' })} className={menuItem}>{t('Import Tracker Snapshot')}</button>
-          <button onClick={() => setOpen({ kind: 'studio' })} className={menuItem}>{t('Studio off')}</button>
+          <button onClick={() => setOpen({ kind: 'studio' })} className={menuItem}>{t('Studio Off')}</button>
         </Menu>
         <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review changes')} ({pending + queue + conflicts.length})</button>
         <button onClick={() => { setTab('schedule'); startAuto(); }} disabled={refreshing} aria-pressed={auto} className={secondaryBtn}>{refreshing ? t('Refreshing attendance…') : t('Auto Allocate')}{picked.size > 0 && ` (${picked.size})`}</button>
