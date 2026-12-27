@@ -1,7 +1,7 @@
 // Resource Planner screen: backlog on the left, one row per person, one column per day.
 // Members get a read-only list of their own confirmed bookings.
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Lock, Undo2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Hourglass, Lock, Pencil, Undo2 } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useLanguage, useT } from '../language';
 import { OpsAccess, OpsContent, canSeeLeadership } from '../model';
@@ -10,7 +10,7 @@ import { Banner } from '../pages';
 import { Undo, commit, undoWrites, useBoard } from './data';
 import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
-  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mixOf, mondayOf, pendingChanges,
+  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
   holidayOn,
 } from './model';
@@ -44,6 +44,8 @@ const STAGE_COLOR: Record<string, string> = {
 };
 const chip = 'text-[10px] font-bold rounded-full px-1.5 py-0.5 whitespace-nowrap';
 
+const btnIcon = 'w-3.5 h-3.5 flex-shrink-0';
+const cardBtn = 'flex items-center justify-center gap-1.5 rounded-lg border border-current/25 bg-surface text-gray-800 px-2 py-1.5 font-semibold hover:brightness-95 disabled:opacity-50';
 const menuItem = 'text-left text-sm font-semibold rounded-lg px-2 py-1.5 hover:bg-sky hover:text-navy';
 
 export const shortDay = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
@@ -439,29 +441,32 @@ const TaskCard: React.FC<{
 }> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
   const t = useT();
   const due = effectiveDue(task);
+  const left = remaining(board, task);
   const warnings = taskWarnings(board, task);
   const creative = task.stage === 'mix' ? creativeOf(board, task) : undefined;
-  const hasMix = task.stage === 'creative' && !!mixOf(board, task);
   const change = (label: string, patch: Partial<Task>) => run(label, b => [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...patch })]);
   return (
-    <li className={`rounded-xl border p-2 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
-      {onPick && <label className="float-right flex items-center gap-1 font-semibold"><input type="checkbox" checked={picked} onChange={onPick} aria-label={t('Select {name} for Auto Allocate', { name: `${task.title} ${task.label} ${t(STAGE_LABEL[task.stage])}` })} /></label>}
-      <button draggable onDragStart={onDrag} onClick={onSelect} aria-pressed={selected} className="w-full text-left cursor-grab">
-        <span className="block font-bold text-sm">{task.title} {task.label}</span>
-        <span className="block">{task.category || t(STAGE_LABEL[task.stage])} · {t('{left} of {total} left', { left: hours(remaining(board, task)), total: hours(task.estimatedMinutes) })}</span>
-        <span className="block">{due ? t('Due {date}', { date: shortDay(due) }) : t('No due date')}</span>
+    <li className={`relative rounded-xl border p-2.5 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
+      <button draggable onDragStart={onDrag} onClick={onSelect} aria-pressed={selected} className="w-full text-left cursor-grab space-y-0.5">
+        <span className={`block font-bold text-sm leading-snug ${onPick ? 'pr-7' : ''}`}>{task.title} {task.label}</span>
+        <span className="flex flex-wrap justify-between gap-x-2">
+          <span>{task.category || t(STAGE_LABEL[task.stage])} · {left === task.estimatedMinutes ? hours(left) : t('{left} of {total} left', { left: hours(left), total: hours(task.estimatedMinutes) })}</span>
+          <span className="font-semibold whitespace-nowrap">{due ? t('Due {date}', { date: shortDay(due) }) : t('No due date')}</span>
+        </span>
         {task.actualMinutes !== null && <span className="block">{t('Logged {hours}', { hours: hours(task.actualMinutes) })}</span>}
-        {creative && <span className="block">{t(handoffReady(board, task) ? 'Ready: handoff confirmed' : 'Waiting for Creative handoff')}</span>}
+        {creative && (handoffReady(board, task)
+          ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 text-white font-semibold px-2 py-0.5"><Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />{t('Ready to mix')}</span>
+          : <span className="flex items-center gap-1 opacity-80"><Hourglass className="w-3 h-3 flex-shrink-0" aria-hidden="true" />{t(creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative')}</span>)}
         {warnings.map(w => <span key={w} className="block text-ember font-semibold">⚠ {t(w)}</span>)}
       </button>
-      {selected && <span className="flex flex-wrap gap-2 mt-1.5 pt-1.5 border-t border-current/20 font-semibold underline">
-        <button onClick={onEdit}>{t('Edit')}</button>
-        <button disabled={busy} onClick={() => change('Work and logs complete', { completedAt: todayInVietnam() })}>{t('Work and logs complete')}</button>
-        {remaining(board, task) > 0 && <button onClick={onSuggest}>{t('Suggest PIC')}</button>}
-        {hasMix && (task.handoffVersion === task.version
-          ? <button disabled={busy} onClick={() => change('New Creative version', { version: task.version + 1 })}>{t('New version (v{n})', { n: task.version + 1 })}</button>
-          : <button disabled={busy} onClick={() => change('Confirm handoff', { handoffVersion: task.version })}>{t('Confirm handoff v{n}', { n: task.version })}</button>)}
-      </span>}
+      {/* After the card button so it sits on top of it; negative margin keeps the tap area large. */}
+      {onPick && <label className="absolute top-1 right-1 p-1.5 cursor-pointer"><input type="checkbox" className="block w-4 h-4 accent-brand" checked={picked} onChange={onPick} aria-label={t('Select {name} for Auto Allocate', { name: `${task.title} ${task.label} ${t(STAGE_LABEL[task.stage])}` })} /></label>}
+      {selected && <div className="grid grid-cols-[1fr_auto] gap-1.5 mt-2 pt-2 border-t border-current/20">
+        {left > 0 && <button onClick={onSuggest} className={`${cardBtn} col-span-2 !bg-brand !border-brand !text-white`}>{t('Suggest PIC')}</button>}
+        {creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
+        <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>
+        <button onClick={onEdit} title={t('Edit')} aria-label={t('Edit')} className={`${cardBtn} !px-2.5`}><Pencil className={btnIcon} aria-hidden="true" /></button>
+      </div>}
     </li>
   );
 };
