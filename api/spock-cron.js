@@ -6,7 +6,7 @@ import { createSign } from 'node:crypto';
 import { applyChanges, planSync } from './_sync.js';
 import { readFeed } from './spock.js';
 
-const DATABASE = 'projects/gen-lang-client-0559782052/databases/ai-studio-c456c147-46b9-4e54-85ab-b4d0cb0f170c';
+export const DATABASE = 'projects/gen-lang-client-0559782052/databases/ai-studio-c456c147-46b9-4e54-85ab-b4d0cb0f170c';
 
 export const serviceToken = async (json, fetchImpl = fetch) => {
   const account = JSON.parse(json);
@@ -28,12 +28,12 @@ const encode = (v) => v === null ? { nullValue: null } : typeof v === 'boolean' 
   : Number.isInteger(v) ? { integerValue: String(v) } : typeof v === 'number' ? { doubleValue: v }
   : typeof v === 'string' ? { stringValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(encode) } }
   : v instanceof Date ? { timestampValue: v.toISOString() } : { mapValue: { fields: fields(v) } };
-const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, encode(v)]));
+export const fields = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, encode(v)]));
 const decode = (v) => 'mapValue' in v ? plain(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values ?? []).map(decode)
   : 'integerValue' in v ? Number(v.integerValue) : 'nullValue' in v ? null : Object.values(v)[0];
 const plain = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, decode(v)]));
 
-const store = (base, token) => {
+export const store = (base, token) => {
   const root = base.slice(base.indexOf('projects/'));
   const call = async (url, init = {}) => {
     const res = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
