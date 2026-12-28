@@ -321,10 +321,6 @@ export const taskWarnings = (board: Board, task: Task): string[] => {
       if (c.handoffVersion && c.handoffVersion !== c.version) out.push('Creative version changed after handoff');
     }
   }
-  if (task.stage === 'creative') {
-    const m = mixOf(board, task);
-    if (m && remaining(board, m) > 0 && board.bookings.some(b => b.taskId === task.id && active(b))) out.push('No mix engineer booked for all mix hours');
-  }
   return out;
 };
 
