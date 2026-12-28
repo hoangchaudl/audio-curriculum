@@ -2,7 +2,7 @@
 // A deliverable is every task sharing a deliverableId, plus an optional plannerDeliverables
 // document for the milestone facts. Scheduled hours never count as completed work.
 import {
-  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
+  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, doneMinutes, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
 } from './model.js';
 
 export interface Item extends Deliverable { tasks: Task[]; stored: boolean }
@@ -53,7 +53,9 @@ export interface Health { key: HealthKey; missing: number; reasons: [string, Rec
 export const linesOf = (board: Board, item: Item, today: string): Line[] => item.tasks.flatMap(task => {
   const mine = board.bookings.filter(b => b.taskId === task.id && !b.removal);
   const counted = mine.filter(b => b.date >= today && (!item.due || b.date <= item.due));
-  const missing = Math.max(0, needOf(task) - counted.reduce((s, b) => s + b.minutes, 0));
+  // Coming bookings must cover what is not already done; past ones count as done unless a Lead has set the hours still needed.
+  const open = task.completedAt || task.etcMinutes != null ? needOf(task) : Math.max(0, task.estimatedMinutes - doneMinutes(board, task.id, today, task.actualMinutes ?? 0));
+  const missing = Math.max(0, open - counted.reduce((s, b) => s + b.minutes, 0));
   const members = [...new Set(mine.map(b => b.memberId))];
   if (!members.length) return [{ task, memberId: '', scheduled: 0, remaining: needOf(task), missing }];
   return members.map((memberId, i) => ({

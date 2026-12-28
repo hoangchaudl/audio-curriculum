@@ -1,6 +1,6 @@
 // Capacity forecast and What-if. Pure and deterministic: no Firebase, no clock,
 // no random. Everything is whole minutes. Nothing here saves.
-import {
+import { doneMinutes,
   Board, Person, Stage, Task, TimeLog, addDays, allocated, dayId, dayLoad, effectiveDue, handoffReady, isConfirmed, isWeekend, makeTask, mondayOf,
 } from './model';
 
@@ -68,7 +68,8 @@ export const demandFor = (board: Board, logs: TimeLog[], today: string, to: stri
     if (task.etcMinutes != null) { remaining = task.etcMinutes; basis = 'planner estimate to complete'; }
     else if (!(task.estimatedMinutes > 0)) unestimated = true;
     else {
-      remaining = Math.max(0, ceil15(task.estimatedMinutes * c.ratio) - logged);
+      const done = doneMinutes(board, task.id, today, logged);
+      remaining = Math.max(0, ceil15(task.estimatedMinutes * c.ratio) - done);
       // At or past the forecast but not marked complete: ask, don't assume finished.
       if (!remaining && logged) { unestimated = true; flags.push('Logged time reached the estimate: update the estimate or mark complete'); }
     }
@@ -76,7 +77,7 @@ export const demandFor = (board: Board, logs: TimeLog[], today: string, to: stri
     const future = live.filter(b => b.date >= today);
     const reserved = sum(future.filter(b => !due || due < today || b.date <= due), b => b.minutes);
     if (due && due >= today && future.some(b => b.date > due)) flags.push('Booked after the due date');
-    if (sum(live.filter(b => b.date < today), b => b.minutes) > logged) flags.push('Past bookings without logged time are still counted as work to do');
+    if (task.etcMinutes == null && doneMinutes(board, task.id, today, logged) > logged) flags.push('Past bookings without logged time are counted as done');
     const bucket: Bucket = unestimated ? 'estimate' : !due ? 'undated' : due < today ? 'overdue' : due <= to ? 'window' : 'later';
     return { task, bucket, due, logged, basis, ratio: c.ratio, remaining, reserved, extra: Math.max(0, remaining - reserved), placed: 0, flags };
   });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board, Deliverable, allocate, dayLoad, effectiveDue, makeTask, planningPeople, withFinalDue } from './model';
+import { needsPlan } from './allocation';
+import { forecast } from './forecast';
 import { closeDeliverable, createsCycle, health, listDeliverables, saveDeliverable, suggest } from './deliverables';
 
 const TODAY = '2026-12-28';
@@ -30,6 +32,19 @@ describe('deliverables', () => {
     const s = suggest(b, listDeliverables(b)[0], TODAY)!;
     expect(s).toMatchObject({ memberId: 'an', minutes: 120 });
     expect(only(book(b, s.taskId, s.memberId, s.date, 2))).toMatchObject({ key: 'ontrack', missing: 0 });
+  });
+  it('counts past bookings as done, the same on the board, Forecast and Auto Allocate', () => {
+    let b = board({ tasks: [task('d', 8)] });
+    b = book(b, b.tasks[0].id, 'an', '2026-12-24', 4); // worked, never logged in the Hub
+    b = book(b, b.tasks[0].id, 'an', '2026-12-30', 4);
+    expect(only(b)).toMatchObject({ key: 'ontrack', missing: 0 });
+    expect(forecast(b, [], TODAY, { weeks: 1, calibrate: false, reservePercent: 0 }).demand[0]).toMatchObject({ remaining: 240, extra: 0 });
+    expect(needsPlan(b, b.tasks[0])).toBe(false);
+    // Logged and past-booked are the same work, so only the larger one counts.
+    const logged = { ...b, tasks: [{ ...b.tasks[0], actualMinutes: 180 }] };
+    expect(only(logged).missing).toBe(0);
+    // A Lead's "Hours still needed" still wins over the assumption.
+    expect(only({ ...b, tasks: [{ ...b.tasks[0], etcMinutes: 360 }] }).missing).toBe(120);
   });
   it('does not count hours after the deadline, and keeps bookings when the deadline moves', () => {
     let b = board({ tasks: [task('d', 4)], deliverables: [doc('d')] });

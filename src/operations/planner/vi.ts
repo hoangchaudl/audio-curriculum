@@ -575,7 +575,7 @@ export const PLANNER_VI: Record<string, string> = {
   'No usable estimate': 'Chưa có estimate dùng được',
   'Things to check': 'Cần kiểm tra',
   'Logged time reached the estimate: update the estimate or mark complete': 'Giờ đã log chạm estimate: cập nhật estimate hoặc đánh dấu xong',
-  'Past bookings without logged time are still counted as work to do': 'Booking cũ chưa log giờ vẫn tính là việc còn phải làm',
+  'Past bookings without logged time are counted as done': 'Booking đã qua chưa log giờ được tính là đã làm',
   'Due later than this window: {count} tasks.': 'Hạn sau khoảng này: {count} việc.',
   'Estimates against actual time (team totals)': 'Estimate so với giờ thực (tổng team)',
   '{count} completed tasks with logs in 180 days · {missing} without logs left out · {legacy} using an estimate that may have been edited': '{count} việc đã xong có log trong 180 ngày · bỏ qua {missing} việc không có log · {legacy} việc dùng estimate có thể đã bị sửa',
