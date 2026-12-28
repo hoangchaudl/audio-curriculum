@@ -771,7 +771,7 @@ export const PLANNER_VI: Record<string, string> = {
   '{booked} booked, {missing} missing, last day {date}': 'đã xếp {booked}, thiếu {missing}, ngày cuối {date}',
   'Confirm this change': 'Xác nhận đổi',
   'Changes are drafts until Review changes and the Tracker are done. A day plan does not fix the order within a day.': 'Thay đổi còn là bản nháp cho tới khi Review changes và cập nhật Tracker. Lịch theo ngày không quyết định thứ tự trong ngày.',
-  'Cancel {name}? It is hidden from the schedule; hours from today are released for removal; past work is kept.': 'Huỷ {name}? Việc bị ẩn khỏi lịch; giờ từ hôm nay được nhả ra để gỡ; phần đã làm được giữ lại.',
+  'Cancel {name}? It is hidden from the schedule; hours from today are released for removal, locked ones too; past work is kept.': 'Huỷ {name}? Việc bị ẩn khỏi lịch; giờ từ hôm nay được nhả ra để gỡ, kể cả giờ đã khoá; phần đã làm được giữ lại.',
   'This deliverable was cancelled or removed.': 'Deliverable này đã bị huỷ hoặc xoá.',
   'Say what the work is waiting for.': 'Ghi rõ đang chờ gì.',
   'The blocker changed. Look again before clearing it.': 'Blocker đã thay đổi. Xem lại trước khi gỡ.',

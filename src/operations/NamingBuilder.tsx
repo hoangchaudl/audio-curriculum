@@ -26,20 +26,17 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
   const clear = () => { setCode(''); setF(EMPTY_F); setP(EMPTY_P); setNotice(''); };
   const product = productOf(p);
   const signature = auSignature(email); // from the signed-in email: chau@story.co → chau
-  // The first catalog language is the original. Webtoon names carry a language only when it differs;
-  // Audible names always carry one, so the original is offered and picked by default.
-  const audible = /audible/i.test(title?.partner ?? '');
-  const langs = (audible ? title?.languages : title?.languages.slice(1)) ?? [];
-  const lang = audible ? f.lang || langs[0] || '' : f.lang;
+  // The first catalog language is the original, which no file name carries.
+  const langs = title?.languages.slice(1) ?? [];
   const stem = f.stem;
-  const { name, errors } = buildAuFilename({ ...f, lang, product, story: title?.code ?? '', signature });
+  const { name, errors } = buildAuFilename({ ...f, product, story: title?.code ?? '', signature });
   return <div className="space-y-5">
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
       <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
     {!title && !catalog && live.loading ? <p role="status" className="text-sm text-gray-600">{t("Loading…")}</p> : !title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}{!catalog && live.problem && <span className="block font-mono text-xs mt-1">{live.problem}</span>}</Banner> : <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
         {([
-          [t("Product"), p.order ? product : '', false], [t("Title"), title.code, false], [t("Language"), lang, !audible],
+          [t("Product"), p.order ? product : '', false], [t("Title"), title.code, false], [t("Language"), f.lang, true],
           ...(stem ? [[t("Stem"), stem, false]] : [['AU', 'AU', false], ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true]]),
           [t("Signature"), signature, false],
         ] as [string, string, boolean][]).map(([label, value, optional], i) => <React.Fragment key={i}>
@@ -71,8 +68,8 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
       <div className="grid sm:grid-cols-2 gap-4">
         <label className={lbl}>{t("Title")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
           {titles.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name} ({c.partner})</option>)}</select></label>
-        <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={lang} onChange={e => set({ lang: e.target.value })}>
-          {!audible && <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>}{langs.map(l => <option key={l}>{l}</option>)}</select></label>
+        <label className={lbl}>{t("Language")}<select className={`${input} mt-1`} disabled={!langs.length} value={f.lang} onChange={e => set({ lang: e.target.value })}>
+          <option value="">{t("Original language (omit)")}{title.languages[0] ? ` · ${title.languages[0]}` : ''}</option>{langs.map(l => <option key={l}>{l}</option>)}</select></label>
         {!stem && <>
           <label className={lbl}>{t("Version")}<input className={`${input} mt-1`} inputMode="numeric" placeholder="6" value={f.version} onChange={e => set({ version: e.target.value.trim() })} /></label>
           <label className={lbl}>{t("Note (optional)")}<input className={`${input} mt-1`} maxLength={20} placeholder="skyfix" value={f.note} onChange={e => set({ note: e.target.value.trim() })} /></label>

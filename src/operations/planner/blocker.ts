@@ -1,6 +1,6 @@
 // Stuck work and how to replan around it. Pure. Nothing moves until a Lead picks an option, and the
 // option is worked out again on the fresh board before it is written.
-import { Item, itemName, linesOf, listDeliverables, closeDeliverable } from './deliverables.js';
+import { Item, dueOf, itemName, linesOf, listDeliverables, closeDeliverable } from './deliverables.js';
 import {
   Block, Board, Booking, PlanError, Task, Write, addDays, allocate, applyWrites, checkAllocation, dayLoad, effectiveDue,
   assetsHold, handoffReady, isWeekend, remaining, unallocate,
@@ -43,15 +43,8 @@ export const clearBlocker = (board: Board, id: string, seen: string): Write[] =>
   return [{ col: 'plannerDeliverables', id, data: { ...doc, blocker: '' } }];
 };
 
-// Cancelling frees the hours from today on, through the usual removal steps. Past work and locked bookings stay.
-export const cancelDeliverable = (board: Board, id: string, today: string): Write[] => {
-  const item = find(board, id);
-  const ids = new Set(item.tasks.map(t => t.id));
-  return [
-    ...closeDeliverable(board, item, { cancelled: true }, today),
-    ...board.bookings.filter(b => ids.has(b.taskId) && !b.removal && !b.locked && b.date >= today).flatMap(b => unallocate(board, b.id)),
-  ];
-};
+export const cancelDeliverable = (board: Board, id: string, today: string): Write[] =>
+  closeDeliverable(board, find(board, id), { cancelled: true }, today);
 
 export type OptionKind = 'swap' | 'reassign' | 'internal' | 'move';
 export interface Change { bookingId?: string; taskId: string; memberId: string; date: string; minutes: number; role: Booking['role'] }
@@ -134,11 +127,11 @@ export const applyOption = (board: Board, id: string, bookingId: string, key: st
 // Before and after for one deliverable: hours booked in time, hours still missing, last booked day.
 export const outlook = (board: Board, id: string, today: string) => {
   const item = find(board, id), lines = linesOf(board, item, today);
-  const ids = new Set(item.tasks.map(t => t.id));
-  const dates = board.bookings.filter(b => ids.has(b.taskId) && !b.removal && b.date >= today).map(b => b.date).sort();
+  const dues = new Map(item.tasks.map(t => [t.id, dueOf(item, t)]));
+  const dates = board.bookings.filter(b => dues.has(b.taskId) && !b.removal && b.date >= today).map(b => b.date).sort();
   return {
     name: itemName(item), due: item.due,
-    booked: board.bookings.filter(b => ids.has(b.taskId) && !b.removal && b.date >= today && (!item.due || b.date <= item.due)).reduce((s, b) => s + b.minutes, 0),
+    booked: board.bookings.filter(b => dues.has(b.taskId) && !b.removal && b.date >= today && (!dues.get(b.taskId) || b.date <= dues.get(b.taskId)!)).reduce((s, b) => s + b.minutes, 0),
     missing: lines.reduce((s, l) => s + l.missing, 0), last: dates[dates.length - 1] ?? '',
   };
 };

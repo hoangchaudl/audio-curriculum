@@ -27,7 +27,7 @@ import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Avail
 import { ForecastTab } from './ForecastTab';
 import { ReadinessLab } from './ReadinessLab';
 import { AddWorkDialog, DeliverableDialog, Detail, HealthBadge, QuickFilter, QuickMenu, chipBtn, colorOf, dm, matchesQuick } from './DeliverableViews';
-import { Item, closeDeliverable, health, itemName, listDeliverables, relatedBookings, saveDeliverable, toDoc } from './deliverables';
+import { Item, closeDeliverable, dueOf, health, itemName, listDeliverables, relatedBookings, saveDeliverable, toDoc } from './deliverables';
 import { LaunchSync } from './LaunchSync';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
@@ -516,14 +516,15 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board: saved, latest, logs,
                             </button>
                           ))}
                           {mine.map(b => {
-                            const item = itemOfTask.get(b.taskId);
+                            const item = itemOfTask.get(b.taskId), work = board.tasks.find(x => x.id === b.taskId);
+                            const late = item && work ? dueOf(item, work) : item?.due;
                             const dim = (sel && !own.has(b.id) && !before.has(b.id)) || (narrowed && !shownDue.some(i => i.id === item?.id));
                             return (
                             <button key={b.id} draggable={!b.locked && !b.removal} onDragStart={drag(`booking:${b.id}`)}
                               onClick={() => { if (item) setDueId(item.id); setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date }); }}
                               className={`${own.has(b.id) ? 'ring-2 ring-brand' : before.has(b.id) ? 'outline-2 outline-dashed outline-purple-500' : ''} ${dim ? 'opacity-35' : ''} mt-1 block w-full text-left rounded-lg px-1.5 py-1 border ${STAGE_COLOR[b.stage]} ${b.state === 'draft' ? 'border-dashed' : 'border-solid'} ${b.removal ? 'line-through opacity-60' : ''}`}>
                               <span className="block font-bold truncate">{b.locked && <Lock aria-label={t('Locked')} className="w-3 h-3 inline mr-0.5" />}{b.title} {b.label}</span>
-                              <span className="block">{item?.milestone && `${item.milestone} · `}{board.tasks.find(x => x.id === b.taskId)?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}{item?.due && b.date > item.due && <b className="text-ember"> · {t('after deadline')}</b>}</span>
+                              <span className="block">{item?.milestone && `${item.milestone} · `}{work?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}{late && b.date > late && <b className="text-ember"> · {t('after deadline')}</b>}</span>
                               <span className="block opacity-80">{b.scope === 'internal' ? `${t('Internal work')} · ` : ''}{t(b.removal ? 'To be removed' : STATE_LABEL[b.state])}</span>
                               {conflictIds.has(b.id) && <span className={`${chip} bg-rose text-ember`}>{t('Conflict')}</span>}
                             </button>
