@@ -1,7 +1,7 @@
 // Trailer process: Creative -> Producer QC -> Mix / Master -> Delivered. Pure: no Firebase, no React.
 // Every step names the Creative version it was made for, so a late or repeated action is refused
 // and a rework invalidates the old approval by itself.
-import { Board, PlanError, Task, TrailerFlow, Write, creativeTasks, putTask, trailerFlow, trailerStage } from './model.js';
+import { Board, PlanError, Task, TrailerFlow, Write, allocated, creativeTasks, putTask, trailerFlow, trailerStage } from './model.js';
 import { closeDeliverable, listDeliverables } from './deliverables.js';
 
 export interface Actor { by: string; today: string; at: string }
@@ -40,8 +40,20 @@ export const approveCreative = (board: Board, id: string, version: number, who: 
   ];
 };
 
+// The tasks a return reopens that need hours said again: Creative on a change, and Mix once work was done on it.
+export const reworked = (board: Board, id: string, change: boolean, today: string) => [
+  ...(change ? creativeTasks(board, id) : []),
+  ...board.tasks.filter(t => t.deliverableId === id && t.stage === 'mix' && (!change || !!t.completedAt || board.bookings.some(b => b.taskId === t.id && !b.removal && b.date < today))),
+];
+// `extra`: minutes each task still needs. The estimate grows past what is already booked, so the work shows as unbooked.
+const grow = (board: Board, t: Task, extra: number | undefined): Task => {
+  if (extra === undefined) return t;
+  if (!(extra >= 0) || extra % 15) throw new PlanError('Hours must be positive, in 15 minute steps.');
+  return extra ? { ...t, estimatedMinutes: Math.max(allocated(board, t.id), t.actualMinutes ?? 0) + extra, etcMinutes: null } : t;
+};
+
 // A creative change: one new version, the old approval and mix no longer count. Logged hours stay.
-export const requestChanges = (board: Board, id: string, version: number, reason: string, who: Actor): Write[] => {
+export const requestChanges = (board: Board, id: string, version: number, reason: string, who: Actor, extra: Record<string, number> = {}): Write[] => {
   const { flow, creative, mix, stage } = open(board, id, version);
   if (stage === 'creative') throw new PlanError('This trailer is already back in Creative.');
   required(reason, 'Write the reason for the change.');
@@ -49,8 +61,8 @@ export const requestChanges = (board: Board, id: string, version: number, reason
   return [
     ...(item.delivered ? closeDeliverable(board, item, { delivered: '' }, who.today) : []),
     save({ ...flow, version: version + 1, mixDone: 0 }, who, 'Changes requested', reason),
-    ...creative.map(t => putTask({ ...t, version: version + 1, completedAt: '' })),
-    ...done(mix, ''),
+    ...creative.map(t => putTask({ ...grow(board, t, extra[t.id]), version: version + 1, completedAt: '' })),
+    ...done(mix.map(t => grow(board, t, extra[t.id])), ''),
   ];
 };
 
@@ -68,7 +80,7 @@ export const finishMix = (board: Board, id: string, version: number, who: Actor,
 };
 
 // A pure mix fault goes back to the engineer; the Creative approval stands.
-export const reopenMix = (board: Board, id: string, version: number, reason: string, who: Actor): Write[] => {
+export const reopenMix = (board: Board, id: string, version: number, reason: string, who: Actor, extra: Record<string, number> = {}): Write[] => {
   const { flow, mix } = open(board, id, version);
   if (flow.mixDone !== version) throw new PlanError('The mix is not marked done.');
   required(reason, 'Write the reason for the change.');
@@ -76,7 +88,7 @@ export const reopenMix = (board: Board, id: string, version: number, reason: str
   return [
     ...(item.delivered ? closeDeliverable(board, item, { delivered: '' }, who.today) : []),
     save({ ...flow, mixDone: 0 }, who, 'Mix returned', reason),
-    ...done(mix, ''),
+    ...done(mix.map(t => grow(board, t, extra[t.id])), ''),
   ];
 };
 

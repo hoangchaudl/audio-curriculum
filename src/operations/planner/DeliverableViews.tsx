@@ -8,7 +8,7 @@ import {
 } from './model';
 import { BlockerPanel, quietBtn } from './BlockerPanel';
 import { cancelDeliverable, stuck } from './blocker';
-import { Effort, HEALTH, Health, HealthKey, Item, closeDeliverable, health, itemName, listDeliverables, newDeliverableId, relatedBookings, saveDeliverable, suggest, toDoc } from './deliverables';
+import { Effort, HEALTH, Health, HealthKey, Item, closeDeliverable, health, itemName, latest, listDeliverables, newDeliverableId, relatedBookings, saveDeliverable, suggest, toDoc } from './deliverables';
 import { Dialog, Field, Menu } from './dialogs';
 import type { Run } from './Planner';
 import { TrailerPanel } from './TrailerPanel';
@@ -174,6 +174,7 @@ export const DeliverableDialog: React.FC<{
   const [lines, setLines] = useState<{ category: string; stage: Stage; hrs: string }[]>(() => (copy
     ? item!.tasks.map(x => ({ category: x.category ?? '', stage: x.stage, hrs: String(x.estimatedMinutes / 60) }))
     : old ? [] : [{ category: '', stage: 'creative', hrs: '' }]));
+  const [opened] = useState(f);
   const set = (p: Partial<Deliverable>) => setF(x => ({ ...x, ...p }));
   // Never guessed from the label: a person picks the type when the first work is added.
   const [kind, setKind] = useState<Kind | ''>(item?.tasks[0]?.kind ?? '');
@@ -183,8 +184,11 @@ export const DeliverableDialog: React.FC<{
     if (!old && all.some(x => x.id === id)) return window.alert(t('This deliverable already exists.'));
     const add: Effort[] = lines.filter(l => Number(l.hrs) > 0).map(l => ({ category: l.category, stage: l.stage, minutes: Math.round(Number(l.hrs) * 60) }));
     const known = all.find(x => x.title === f.title.trim());
-    if (await run(old ? 'Edit deliverable' : 'New Deliverable', b => saveDeliverable(b, { ...f, id, title: f.title.trim(), titleId: f.titleId || known?.titleId || '' }, add,
-      !old?.tasks.length || kind !== old.tasks[0].kind ? kind || undefined : undefined))) { onSaved(id); onClose(); }
+    if (await run(old ? 'Edit deliverable' : 'New Deliverable', b => {
+      const next = old ? latest(b, opened, f) : f;
+      return saveDeliverable(b, { ...next, id, title: next.title.trim(), titleId: next.titleId || known?.titleId || '' }, add,
+        !old?.tasks.length || kind !== old.tasks[0].kind ? kind || undefined : undefined);
+    })) { onSaved(id); onClose(); }
   };
   const field = (key: keyof Deliverable, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
     <Field label={t(label)}><input {...props} value={String(f[key])} onChange={e => set({ [key]: e.target.value })} className={input} /></Field>;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board, Deliverable, allocate, dayLoad, effectiveDue, makeTask, planningPeople, withFinalDue } from './model';
 import { needsPlan } from './allocation';
 import { forecast } from './forecast';
-import { closeDeliverable, createsCycle, health, listDeliverables, saveDeliverable, suggest } from './deliverables';
+import { closeDeliverable, createsCycle, health, latest, listDeliverables, saveDeliverable, suggest } from './deliverables';
 
 const TODAY = '2026-12-28';
 const people = planningPeople(['an', 'lan'].map(n => ({ id: n, email: n, name: n, role: 'member' as const, title: n === 'lan' ? 'audio_engineer' as const : 'sound_designer' as const, active: true })), []);
@@ -53,6 +53,12 @@ describe('deliverables', () => {
     expect(writes.map(w => w.col)).toEqual(['plannerDeliverables', 'plannerTasks']);
     const moved = board({ tasks: [writes[1].data as Board['tasks'][number]], bookings: b.bookings, deliverables: [writes[0].data as Deliverable] });
     expect(only(moved)).toMatchObject({ key: 'risk', missing: 240 });
+  });
+  it('saving an old dialog keeps what others changed meanwhile', () => {
+    const opened = doc('d');
+    const now = board({ tasks: [task('d', 4)], deliverables: [doc('d', { blocker: 'No picture', delivered: TODAY })] });
+    expect(latest(now, opened, { ...opened, notes: 'mine' })).toMatchObject({ blocker: 'No picture', delivered: TODAY, notes: 'mine' });
+    expect(() => latest(board(), opened, opened)).toThrow('removed');
   });
   it('gives a hand-made deliverable the title id its tasks get', () => {
     const d = doc('n', { titleId: '', title: 'New One' });

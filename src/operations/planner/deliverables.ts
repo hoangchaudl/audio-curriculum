@@ -2,7 +2,7 @@
 // A deliverable is every task sharing a deliverableId, plus an optional plannerDeliverables
 // document for the milestone facts. Scheduled hours never count as completed work.
 import {
-  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, doneMinutes, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
+  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, doneMinutes, edited, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
 } from './model.js';
 
 export interface Item extends Deliverable { tasks: Task[]; stored: boolean }
@@ -199,6 +199,12 @@ export const closeDeliverable = (board: Board, item: Item, patch: Partial<Delive
   ];
 };
 export const toDoc = doc;
+// The deliverable as stored now, with only what this person changed in their dialog.
+export const latest = (board: Board, opened: Deliverable, mine: Deliverable): Deliverable => {
+  const now = listDeliverables(board).find(i => i.id === opened.id);
+  if (!now || now.cancelled) throw new PlanError('This deliverable was cancelled or removed.');
+  return { ...doc(now), ...edited(opened, mine) };
+};
 
 // Bookings worth highlighting for a deliverable: its own, and its prerequisite's.
 export const relatedBookings = (board: Board, item: Item, all: Item[]): { own: Booking[]; before: Booking[] } => ({

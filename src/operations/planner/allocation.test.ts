@@ -3,7 +3,7 @@ import { MASTERY_CRITERIA, OpsEvaluation, OpsMember, emptyEvaluation } from '../
 import { Input, Policy, autoAllocate, defaultPolicy, draftWrites, exceptions, preflight, saveable, solve } from './allocation';
 import { undoWrites } from './data';
 import { Credit, Library, blankTitle } from './library';
-import { Board, Booking, Day, NewTask, Task, addDays, isWeekend, makeTask, planningPeople, remaining } from './model';
+import { Board, Booking, Day, Deliverable, NewTask, Task, addDays, isWeekend, makeTask, planningPeople, remaining } from './model';
 
 const MON = '2026-12-28';
 const day_ = (n: number) => addDays(MON, n);
@@ -50,6 +50,21 @@ describe('batch, not greedy', () => {
     expect(of(plan, b).map(x => x.memberId)).toEqual(['an']);
     expect(of(plan, a).map(x => x.memberId)).toEqual(['binh']);
     expect(statusOf(plan, a).choice![0]).toContain('scores higher');
+  });
+});
+
+describe('who and what may be planned', () => {
+  it('leaves out an excluded person', () => {
+    const board = boardOf([member('an')], [task('One', 4)]);
+    board.people = board.people.map(p => ({ ...p, excluded: true }));
+    expect(autoAllocate(input(board)).blocks).toEqual([]);
+  });
+  it('does not plan blocked work, or work waiting on blocked work', () => {
+    const a = task('One', 2, { deliverableId: 'a' }), b = task('Two', 2, { deliverableId: 'b' });
+    const doc = (id: string, extra: object): Deliverable => ({ id, titleId: id, title: id, label: '', milestone: '', due: FRI, dueTime: '', ownerId: '', priority: '', delivered: '', cancelled: false, prerequisiteId: '', blocker: '', notes: '', link: '', ...extra });
+    const plan = autoAllocate(input(boardOf([member('an')], [a, b], [MON], { deliverables: [doc('a', { blocker: 'Waiting for picture' }), doc('b', { prerequisiteId: 'a' })] })));
+    expect(plan.blocks).toEqual([]);
+    for (const t of [a, b]) expect(statusOf(plan, t).blockers[0]).toEqual(['Blocked: {reason}. Clear the blocker to plan it.', { reason: 'Waiting for picture' }]);
   });
 });
 

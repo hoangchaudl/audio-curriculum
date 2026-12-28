@@ -8,6 +8,8 @@ import {
   Candidate, Component, Msg, STRATEGY_WEIGHTS, Strategy, Weights, compare, fitIndex, match, normalize, requestedGenres,
   taskSkillWeights, workloadRoom,
 } from './matching';
+import { stuck } from './blocker';
+import { listDeliverables } from './deliverables';
 import {
   Allocation, Board, PlanError, Person, Task, Write, addDays, allocate, checkAllocation, creativeOf, dayLoad, dueSource, effectiveDue,
   handoffReady, hours, isWeekend, isConfirmed, mixOf, planned, remaining, assetsHold
@@ -164,6 +166,19 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
   let usableWeights: Weights = weights;
   if (capacityOnly) usableWeights = { S: 0, G: 0, T: 0, W: 100 };
 
+  // A reported blocker on this deliverable, or on one it waits for, keeps its work off the plan.
+  const items = listDeliverables(board);
+  const blockerOf = (task: Task) => {
+    const seen = new Set<string>();
+    for (let item = items.find(i => i.id === task.deliverableId), own = true; item && !seen.has(item.id); item = items.find(i => i.id === item!.prerequisiteId), own = false) {
+      seen.add(item.id);
+      if (item.delivered || item.cancelled) return '';
+      const why = stuck(board, item);
+      if (why.what.length && (!own || why.tasks.some(x => x.id === task.id))) return why.what[0];
+    }
+    return '';
+  };
+
   for (const task of selected) {
     const due = effectiveDue(task);
     const result: TaskPlan = {
@@ -177,6 +192,8 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
     const stop = (why: Why, msg: Msg) => { result.why = why; result.blockers.push(msg); };
     if (result.need !== need) result.warnings.push(['{minutes} minutes under a 15 minute step cannot be scheduled', { minutes: result.need - need }]);
     if (!(task.estimatedMinutes > 0) || !need) { stop('missing', ['Missing information: no estimate of at least 15 minutes']); continue; }
+    const blocker = blockerOf(task);
+    if (blocker) { stop('constraint', ['Blocked: {reason}. Clear the blocker to plan it.', { reason: blocker }]); continue; }
     if (!due && task.stage !== 'internal') { stop('missing', ['Missing information: no due date']); continue; }
     let end = due || policy.to;
     if (due && task.scope === 'production') for (let i = 0; i < policy.leadDays; i++) end = prevWorkday(end);
@@ -499,7 +516,7 @@ export const preflight = (board: Board, taskIds: string[], today: string, policy
   for (let d = from; d <= policy.to && dates.length < 120; d = addDays(d, 1)) dates.push(d);
   const loads = board.people.flatMap(p => dates.map(date => ({ p, date, load: dayLoad(board, p, date), known: isConfirmed(board.days.find(x => x.memberId === p.id && x.date === date)) })));
   // Each person counted once, so shared engineer hours never appear twice.
-  const freeFor = (test: (p: Person) => boolean, until: string) => loads.filter(l => l.known && l.date <= until && test(l.p)).reduce((s, l) => s + floor15(l.load.free), 0);
+  const freeFor = (test: (p: Person) => boolean, until: string) => loads.filter(l => l.known && !l.p.excluded && l.date <= until && test(l.p)).reduce((s, l) => s + floor15(l.load.free), 0);
   const stages = [...new Set(tasks.map(t => t.stage))].sort();
   const dues = [...new Set(tasks.map(effectiveDue).filter(Boolean))].sort();
   return {

@@ -7,7 +7,7 @@ import { Banner } from '../pages';
 import {
   Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
   allocated, allocateDays, approve, checkDays, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
-  pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
+  pendingChanges, edited, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
   isDate, studioClosed, studioDays, workdays, PlanError, applyWrites, bookingDays, spread,
 } from './model';
 import {
@@ -253,6 +253,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
     category: task?.category ?? '', hours: task ? String(task.estimatedMinutes / 60) : '4', due: task?.due ?? '', dueReason: task?.dueReason ?? '',
     scope: task?.scope ?? 'production', etc: task?.etcMinutes == null ? '' : String(task.etcMinutes / 60), mix: true, mixHours: '2', assetsReady: task?.assetsReady ?? false,
   });
+  const [opened] = useState(f);
   const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
   const overridden = !!task?.sheetDue && f.due !== task.sheetDue;
   const [reason, setReason] = useState('');
@@ -282,12 +283,17 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
     if (overridden && !f.dueReason.trim()) return;
     const minutes = Math.round(Number(f.hours) * 60);
     const ok = task
-      ? await run('Edit task', b => [putTask({
-        ...b.tasks.find(x => x.id === task.id)!, estimatedMinutes: minutes, due: f.due,
-        dueReason: overridden ? f.dueReason.trim() : '', assetsReady: f.assetsReady, scope: f.scope,
-        ...(f.category.trim() || task.category !== undefined ? { category: f.category.trim() } : {}),
-        etcMinutes: f.etc === '' ? null : Math.round(Number(f.etc) * 4) * 15,
-      })], f.dueReason)
+      ? await run('Edit task', b => {
+        const patch = (x: typeof f) => ({
+          estimatedMinutes: Math.round(Number(x.hours) * 60), due: x.due,
+          dueReason: task.sheetDue && x.due !== task.sheetDue ? x.dueReason.trim() : '', assetsReady: x.assetsReady, scope: x.scope,
+          category: x.category.trim(), etcMinutes: x.etc === '' ? null : Math.round(Number(x.etc) * 4) * 15,
+        });
+        const change = edited(patch(opened), patch(f));
+        // A new date always travels with its reason.
+        if (change.due !== undefined) change.dueReason = patch(f).dueReason;
+        return [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...change })];
+      }, f.dueReason)
       : at
         ? !blocked && await run('New Task', b => {
           const x = booking(b);
@@ -361,6 +367,10 @@ export const PersonDialog: React.FC<Common & { memberId: string; monday: string 
   const [days, setDays] = useState(() => Array.from({ length: 7 }, (_, i) => blank(addDays(monday, i))));
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [excluded, setExcluded] = useState(!!p?.excluded);
+  const settings = { capacityMinutes: Math.max(0, Math.min(1440, Math.round(Number(capacity) * 4) * 15)), eligibleStages: stages, excluded };
+  // What the form showed when opened or last saved, so a save writes only what was changed here.
+  const shown = useRef(settings);
+  const [openedDays] = useState(days);
   if (!p) return null;
   // Typing anything into a day vouches for it.
   const set = (i: number, patch: Partial<Day>) => {
@@ -368,14 +378,20 @@ export const PersonDialog: React.FC<Common & { memberId: string; monday: string 
     setDays(d => d.map((x, j) => (j === i ? { ...x, confirmed: true, ...patch } : x)));
   };
   const minutes = (v: string) => Math.max(0, Math.min(1440, Math.round(Number(v) * 4) * 15));
-  const saveSettings = () => run('Person settings', () => [{ col: 'plannerPeople', id: memberId, data: { id: memberId, capacityMinutes: minutes(capacity), eligibleStages: stages, excluded } }]);
+  const saveSettings = async () => {
+    if (await run('Person settings', b => {
+      const now = b.people.find(x => x.id === memberId);
+      if (!now) throw new PlanError('This person is no longer on the roster.');
+      return [{ col: 'plannerPeople', id: memberId, data: { id: memberId, capacityMinutes: now.capacityMinutes, eligibleStages: now.eligibleStages, excluded: !!now.excluded, ...edited(shown.current, settings) } }];
+    })) shown.current = settings;
+  };
   const saveDays = async () => {
     const keep = days.filter(d => touched.has(d.id));
     if (!keep.length) return onClose();
     // The calendar's part is taken from the server's copy, so a sync during editing is not undone.
     if (await run('Confirm availability', b => keep.map(d => {
-      const now = b.days.find(x => x.id === d.id);
-      const { spock: _, ...mine } = d;
+      const now = b.days.find(x => x.id === d.id), was = openedDays.find(x => x.id === d.id)!;
+      const { spock: _, ...mine } = { ...(now ?? was), ...edited(was, d), confirmed: d.confirmed };
       return { col: 'plannerDays' as const, id: d.id, data: now?.spock ? { ...mine, spock: now.spock } : mine };
     }))) onClose();
   };

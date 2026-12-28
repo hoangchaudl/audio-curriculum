@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Board, Deliverable, Write, allocate, checkAllocation, effectiveDue, handoffReady, makeTask, planningPeople, trailerStage, withFinalDue } from './model';
+import { Board, Deliverable, Write, allocate, checkAllocation, effectiveDue, handoffReady, makeTask, planningPeople, remaining, trailerStage, withFinalDue } from './model';
 import { closeDeliverable, listDeliverables, saveDeliverable } from './deliverables';
 import { applyLaunch, planLaunch } from './launchPlan';
-import { approveCreative, finishMix, reopenMix, requestChanges, sendToClient, sendToProducer } from './trailer';
+import { approveCreative, finishMix, reopenMix, requestChanges, reworked, sendToClient, sendToProducer } from './trailer';
 
 const TODAY = '2026-12-28';
 const who = { by: 'lead@x', today: TODAY, at: '2026-12-28T03:00:00Z' };
@@ -48,6 +48,18 @@ describe('trailer stages', () => {
     const b = approved();
     expect(b.trailers![0]).toMatchObject({ sent: 1, approved: 1 });
     expect(b.trailers![0].history.map(h => [h.action, h.by, h.at])).toEqual([['Sent to Producer', who.by, who.at], ['Producer Approved', who.by, who.at]]);
+  });
+  it('a return asks for the hours again, so the rework shows as unbooked work', () => {
+    let b = approved();
+    const creative = b.tasks.find(t => t.stage === 'creative')!;
+    b = { ...b, bookings: [{ id: 'x', taskId: creative.id, title: 'Fog', label: 'T1', stage: 'creative', scope: 'production', memberId: 'eng', date: '2026-12-24', minutes: 240,
+      role: 'primary', source: 'hub', state: 'confirmed', removal: '', locked: false, visible: true, externalId: '' }] };
+    expect(remaining(b, creative)).toBe(0);
+    // An untouched Mix task still has its whole estimate, so it is not asked about.
+    expect(reworked(b, 'd', true, TODAY).map(t => t.stage)).toEqual(['creative']);
+    const after = apply(b, requestChanges(b, 'd', 1, 'new cut', who, { [creative.id]: 120 }));
+    expect(remaining(after, after.tasks.find(t => t.id === creative.id)!)).toBe(120);
+    expect(() => requestChanges(b, 'd', 1, 'new cut', who, { [creative.id]: 10 })).toThrow('15 minute');
   });
   it('a rework is one new version, voids the old approval and refuses the late V1 answer', () => {
     let b = approved();

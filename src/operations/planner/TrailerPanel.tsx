@@ -2,9 +2,9 @@
 import React, { useState } from 'react';
 import { input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useT } from '../language';
-import { Board, TrailerStage, Write, creativeTasks, todayInVietnam, trailerFlow, trailerStage } from './model';
+import { Board, STAGE_LABEL, Task, TrailerStage, Write, creativeTasks, hours, todayInVietnam, trailerFlow, trailerStage } from './model';
 import { Dialog, Field } from './dialogs';
-import { Actor, approveCreative, finishMix, mixBooked, reopenMix, requestChanges, sendToClient, sendToProducer } from './trailer';
+import { Actor, approveCreative, finishMix, mixBooked, reopenMix, requestChanges, reworked, sendToClient, sendToProducer } from './trailer';
 import type { Run } from './Planner';
 
 const STEPS: [TrailerStage, string][] = [['creative', 'Creative'], ['qc', 'Producer QC'], ['mix', 'Mix / Master'], ['delivered', 'Delivered']];
@@ -12,12 +12,13 @@ const STEPS: [TrailerStage, string][] = [['creative', 'Creative'], ['qc', 'Produ
 const smallBtn = `${secondaryBtn} !text-xs !px-3 !py-2 w-full @sm:w-auto`;
 const mainBtn = `${primaryBtn} !text-xs !px-4 !py-2 w-full @sm:w-auto`;
 
-interface Ask { label: string; text?: string; plan: (board: Board, text: string, who: Actor) => Write[] }
+interface Ask { label: string; text?: string; tasks?: Task[]; plan: (board: Board, text: string, who: Actor, extra: Record<string, number>) => Write[] }
 
 export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: boolean; email: string }> = ({ board, id, run, busy, email }) => {
   const t = useT();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [text, setText] = useState('');
+  const [need, setNeed] = useState<Record<string, string>>({});
   const creative = creativeTasks(board, id);
   if (!creative.length) return <p className="text-xs font-semibold text-ember">{t('This trailer has no Creative task.')}</p>;
   const flow = trailerFlow(board, id), stage = trailerStage(board, id), v = flow.version;
@@ -28,10 +29,14 @@ export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: 
   const at = STEPS.findIndex(x => x[0] === stage);
   const reserved = board.bookings.some(b => !b.removal && b.stage === 'mix' && board.tasks.some(x => x.id === b.taskId && x.deliverableId === id));
   const button = (a: Ask, primary?: boolean) => (
-    <button key={a.label} type="button" disabled={busy} className={primary ? mainBtn : smallBtn} onClick={() => { setText(''); setAsk(a); }}>{t(a.label)}</button>
+    <button key={a.label} type="button" disabled={busy} className={primary ? mainBtn : smallBtn} onClick={() => { setText(''); setNeed({}); setAsk(a); }}>{t(a.label)}</button>
   );
-  const changes: Ask = { label: 'Request Changes', text: 'What Has to Change', plan: (b, why, who) => requestChanges(b, id, v, why, who) };
-  const mixFix: Ask = { label: 'Return the Mix', text: 'What Has to Change', plan: (b, why, who) => reopenMix(b, id, v, why, who) };
+  const today = todayInVietnam();
+  const changes: Ask = { label: 'Request Changes', text: 'What Has to Change', tasks: reworked(board, id, true, today), plan: (b, why, who, extra) => requestChanges(b, id, v, why, who, extra) };
+  const mixFix: Ask = { label: 'Return the Mix', text: 'What Has to Change', tasks: reworked(board, id, false, today), plan: (b, why, who, extra) => reopenMix(b, id, v, why, who, extra) };
+  // Mix hours already held stay booked through a change: say which, so the Lead can move them.
+  const coming = board.bookings.filter(b => !b.removal && b.stage === 'mix' && b.date >= today && board.tasks.some(x => x.id === b.taskId && x.deliverableId === id))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const note = [`v${v}`, v > 1 && stage === 'creative' && t('Revision'), stage !== 'mix' && stage !== 'delivered' && reserved && t('Mix Hours Reserved'),
     stage === 'mix' && flow.mixDone === v && t('Mix Done, Not Sent Yet')].filter(Boolean).join(' · ');
 
@@ -77,10 +82,19 @@ export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: 
           <form className="space-y-3" onSubmit={async e => {
             e.preventDefault();
             const who = { by: email, today: todayInVietnam(), at: new Date().toISOString() };
-            await run(ask.label, b => ask.plan(b, text, who));
+            const extra = Object.fromEntries((ask.tasks ?? []).map(x => [x.id, Math.round(Number(need[x.id]) * 60)]));
+            await run(ask.label, b => ask.plan(b, text, who, extra));
             setAsk(null); // a refusal is shown in the planner's banner
           }}>
             {ask.text && <Field label={t(ask.text)}><input required maxLength={500} value={text} onChange={e => setText(e.target.value)} className={input} /></Field>}
+            {ask.tasks?.map(x => (
+              <Field key={x.id} label={t('Hours needed for {task}', { task: x.category || t(STAGE_LABEL[x.stage]) })}>
+                <input type="number" required min={0} step={0.25} value={need[x.id] ?? ''} onChange={e => setNeed(n => ({ ...n, [x.id]: e.target.value }))} className={input} />
+              </Field>
+            ))}
+            {ask.label === 'Request Changes' && coming.length > 0 && <p className="text-xs font-semibold text-ember">⚠ {t('Mix hours stay booked: {list}. Move them if the new version is not ready in time.', {
+              list: coming.map(b => `${b.date.slice(8)}/${b.date.slice(5, 7)} ${board.people.find(p => p.id === b.memberId)?.name ?? b.memberId} ${hours(b.minutes)}`).join(', '),
+            })}</p>}
             <div className="flex gap-2">
               <button type="submit" disabled={busy} className={primaryBtn}>{t(busy ? 'Saving…' : 'Confirm')}</button>
               <button type="button" className={secondaryBtn} onClick={() => setAsk(null)}>{t('Cancel')}</button>
