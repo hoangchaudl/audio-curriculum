@@ -611,9 +611,9 @@ const TaskCard: React.FC<{
       {selected && <div className="grid grid-cols-[1fr_auto] gap-1.5 mt-2 pt-2 border-t border-current/20">
         {left > 0 && <button onClick={onSuggest} className={`${cardBtn} col-span-2 !bg-brand !border-brand !text-white`}>{t('Suggest PIC')}</button>}
         {!trailer && creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
-        {trailer ? <div className="col-span-2 rounded-lg bg-surface text-gray-800 p-2"><TrailerPanel board={board} id={task.deliverableId} run={run} busy={busy} email={email} /></div>
+        {trailer ? <div className="col-span-2 text-gray-800"><TrailerPanel board={board} id={task.deliverableId} run={run} busy={busy} email={email} /></div>
           : <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>}
-        <button onClick={onEdit} title={t('Edit')} aria-label={t('Edit')} className={`${cardBtn} !px-2.5`}><Pencil className={btnIcon} aria-hidden="true" /></button>
+        <button onClick={onEdit} title={t('Edit')} aria-label={t('Edit')} className={`${cardBtn} !px-2.5 col-start-2 justify-self-end`}><Pencil className={btnIcon} aria-hidden="true" /></button>
       </div>}
     </li>
   );

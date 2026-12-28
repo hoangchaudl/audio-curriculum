@@ -8,7 +8,9 @@ import { Actor, approveCreative, finishMix, mixBooked, reopenMix, requestChanges
 import type { Run } from './Planner';
 
 const STEPS: [TrailerStage, string][] = [['creative', 'Creative'], ['qc', 'Producer QC'], ['mix', 'Mix / Master'], ['delivered', 'Delivered']];
-const smallBtn = `${secondaryBtn} !text-xs !px-3 !py-1.5`;
+// Narrow (the backlog card): full-width buttons. Wide (the detail panel): one row.
+const smallBtn = `${secondaryBtn} !text-xs !px-3 !py-2 w-full @sm:w-auto`;
+const mainBtn = `${primaryBtn} !text-xs !px-4 !py-2 w-full @sm:w-auto`;
 
 interface Ask { label: string; text?: string; plan: (board: Board, text: string, who: Actor) => Write[] }
 
@@ -26,7 +28,7 @@ export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: 
   const at = STEPS.findIndex(x => x[0] === stage);
   const reserved = board.bookings.some(b => !b.removal && b.stage === 'mix' && board.tasks.some(x => x.id === b.taskId && x.deliverableId === id));
   const button = (a: Ask, primary?: boolean) => (
-    <button key={a.label} type="button" disabled={busy} className={primary ? primaryBtn : smallBtn} onClick={() => { setText(''); setAsk(a); }}>{t(a.label)}</button>
+    <button key={a.label} type="button" disabled={busy} className={primary ? mainBtn : smallBtn} onClick={() => { setText(''); setAsk(a); }}>{t(a.label)}</button>
   );
   const changes: Ask = { label: 'Request Changes', text: 'What Has to Change', plan: (b, why, who) => requestChanges(b, id, v, why, who) };
   const mixFix: Ask = { label: 'Return the Mix', text: 'What Has to Change', plan: (b, why, who) => reopenMix(b, id, v, why, who) };
@@ -34,20 +36,23 @@ export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: 
     stage === 'mix' && flow.mixDone === v && t('Mix Done, Not Sent Yet')].filter(Boolean).join(' · ');
 
   return (
-    <div className="space-y-3 text-xs">
+    <div className="@container space-y-2.5 text-xs">
       {/* One rail for the four stages: what is done, where it is, what is left. */}
       <div>
+        {/* Four labels do not fit a narrow card: there the rail is bars only and the current stage is named under it. */}
         <ol className="grid grid-cols-4 gap-1" aria-label={t('Trailer stages')}>
           {STEPS.map(([key, label], i) => (
             <li key={key} aria-current={i === at ? 'step' : undefined}
-              className={`border-t-4 pt-1.5 leading-tight font-bold ${i === at ? 'border-brand text-gray-900' : i < at ? 'border-go text-leaf' : 'border-gray-200 text-gray-500'}`}>
-              {i < at && '✓ '}{t(label)}
+              className={`border-t-4 @sm:pt-1.5 leading-tight font-bold ${i === at ? 'border-brand text-gray-900' : i < at ? 'border-go text-leaf' : 'border-gray-400/30 text-gray-500'}`}>
+              <span className="sr-only @sm:not-sr-only">{i < at && '✓ '}{t(label)}</span>
             </li>
           ))}
         </ol>
-        <p className="mt-1 text-[11px] text-gray-500">{note}</p>
+        <p className="mt-1.5 @sm:mt-1 flex flex-wrap items-baseline gap-x-2 text-[11px] text-gray-500">
+          <b aria-hidden="true" className="@sm:hidden text-xs text-gray-900">{t(STEPS[at][1])}</b>{note}
+        </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-1.5 @sm:flex-row @sm:flex-wrap @sm:items-center">
         {stage === 'creative' && <>
           {button({ label: 'Send to Producer', plan: (b, _, who) => sendToProducer(b, id, v, who) }, true)}
           {button({ label: 'Creative Done & Producer Approved', plan: (b, _, who) => approveCreative(b, id, v, who, true) })}
