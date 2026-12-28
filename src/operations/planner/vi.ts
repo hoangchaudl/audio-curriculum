@@ -794,6 +794,10 @@ export const PLANNER_VI: Record<string, string> = {
   'Mix Hours Reserved': 'Đã giữ giờ mix',
   'Mix Done, Not Sent Yet': 'Mix xong, chưa gửi',
   'What Has to Change': 'Cần sửa gì',
+  'Hours needed for {task}': 'Số giờ cần cho {task}',
+  'Mix hours stay booked: {list}. Move them if the new version is not ready in time.': 'Giờ Mix vẫn giữ: {list}. Hãy dời nếu bản mới không kịp.',
+  'Blocked: {reason}. Clear the blocker to plan it.': 'Đang bị chặn: {reason}. Gỡ blocker rồi mới xếp được.',
+  'This person is no longer on the roster.': 'Người này không còn trong danh sách.',
   'Who Mixed It Outside the Planner': 'Ai đã mix ngoài Planner',
   'Book a Mix engineer, or name who mixed it.': 'Hãy xếp Engineer cho Mix, hoặc ghi tên người đã mix.',
   // Readiness Lab

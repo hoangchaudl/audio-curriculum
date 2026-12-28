@@ -163,7 +163,7 @@ const total = (xs: { minutes: number }[]) => xs.reduce((s, x) => s + x.minutes, 
 // Would this Creative time leave the engineers too little for the Mix/Master still unbooked?
 const mixPressure = (board: Board, today: string, person: Person, slots: Slot[]): { review: boolean; msg: Msg } | null => {
   const open = board.tasks.filter(t => t.stage === 'mix' && remaining(board, t) > 0 && effectiveDue(t) >= today);
-  const engineers = board.people.filter(p => p.eligibleStages.includes('mix'));
+  const engineers = board.people.filter(p => !p.excluded && p.eligibleStages.includes('mix'));
   for (const due of [...new Set(open.map(effectiveDue))].sort()) {
     const used = total(slots.filter(s => s.date <= due));
     if (!used) continue;
@@ -271,7 +271,7 @@ export const match = (r: MatchRequest): MatchResult => {
   const mixStage = task.stage === 'mix';
   const historyApplies = !mixStage && task.stage !== 'internal';
 
-  const candidates: Candidate[] = board.people.map(person => {
+  const candidates: Candidate[] = board.people.filter(p => !p.excluded).map(person => {
     const pool: Candidate['pool'] = person.genrePolicy === 'skip' ? 'engineer' : 'editor';
     const eligible = person.eligibleStages.includes(task.stage);
     const days = availability(board, person, window, r.ignoreBooking);

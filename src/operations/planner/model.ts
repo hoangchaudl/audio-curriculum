@@ -231,6 +231,9 @@ export const remaining = (board: Board, task: Task) => Math.max(0, task.estimate
 // shortcut: the larger of logs and past bookings, so a part-logged task trusts the bookings; match them by bookingId if that hides work.
 export const doneMinutes = (board: Board, taskId: string, today: string, logged: number) =>
   Math.max(logged, board.bookings.filter(b => b.taskId === taskId && !b.removal && b.date < today).reduce((s, b) => s + b.minutes, 0));
+// What a form changed since it was opened. Writing only this onto a fresh read keeps what others saved meanwhile.
+export const edited = <T extends object>(opened: T, now: T) =>
+  Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((opened as Record<string, unknown>)[k]))) as Partial<T>;
 export const effectiveDue = (task: Task) => task.trackerDue || (task.dueReason ? task.due : task.finalDue || task.due);
 
 export const dueSource = (task: Task) =>
