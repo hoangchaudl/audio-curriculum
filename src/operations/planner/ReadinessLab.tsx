@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useT } from "../language";
+import { CalendarX, Check, CheckCheck, Clock, Film, Hourglass, Lock, MessageCircle, Pause, RefreshCw, Send, Timer, UserX } from "lucide-react";
 import { readiness, Trial } from "./readiness";
 import { card, primaryBtn, secondaryBtn } from "../../components/assessment/ui";
 
@@ -83,6 +84,32 @@ const ATTENTION: Record<string, string> = {
   Blocked: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
   "Needs Sync": "bg-amber-500/20 text-amber-800 dark:text-amber-200",
 };
+// Every signal gets an icon; the ones outside ATTENTION stay calmer.
+const SIGNAL: Record<string, [typeof Clock, string?]> = {
+  "Ask Audio Creative": [MessageCircle],
+  "No Audio Creative": [UserX],
+  Blocked: [Lock],
+  "Needs Sync": [RefreshCw],
+  "Shift Not Started": [Clock, "bg-gray-100 text-gray-600"],
+  Paused: [Pause, "bg-gray-100 text-gray-600"],
+  "Waiting for Producer": [Hourglass, "bg-brand/15 text-blue-700 dark:text-blue-300"],
+  "Waiting for Picture": [Film, "bg-amber-500/10 text-amber-800 dark:text-amber-200"],
+  "No Hours Booked": [CalendarX, "bg-gray-100 text-gray-600"],
+  "Time Logged": [Timer, "bg-brand/15 text-blue-700 dark:text-blue-300"],
+  Approved: [Check, "bg-go/20 text-leaf"],
+  "Ready to Send": [Send, "bg-go/20 text-leaf"],
+  Delivered: [CheckCheck, "bg-go/20 text-leaf"],
+};
+function Signal({ status }: { status: string }) {
+  const t = useT();
+  const [Icon, tone] = SIGNAL[status];
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${ATTENTION[status] ?? tone}`}>
+      <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
+      {t(status)}
+    </span>
+  );
+}
 // Framelock, Audio Creative and Mix share one three-step scale.
 const PROGRESS = {
   "Not Started": "bg-gray-100 text-gray-600",
@@ -257,7 +284,7 @@ export function ReadinessLab() {
                     </th>
                     <td className="px-3 text-gray-800">{x.producer}</td>
                     <td className="px-3">
-                      <span className={ATTENTION[z.status] ? `rounded-full px-2 py-0.5 font-semibold ${ATTENTION[z.status]}` : "text-gray-500"}>{t(z.status)}</span>
+                      <Signal status={z.status} />
                     </td>
                     <td className="px-3"><Stage at={x.stage} revision={x.revision} /></td>
                     <td className="px-3"><Progress is={z.framelock} /></td>
