@@ -21,7 +21,7 @@ export const PLANNER_VI: Record<string, string> = {
   '{left} of {total} left': 'còn {left} / {total}', 'Due {date}': 'Hạn {date}', 'No due date': 'Chưa có hạn',
   'Ready to mix': 'Sẵn sàng mix', 'Client Approved': 'Client đã duyệt', 'Waiting for client approval': 'Đang chờ client duyệt', 'Waiting for Creative': 'Đang chờ Creative',
   'Booked after the due date': 'Có booking sau hạn', 'Tracker deadline differs from the sheet': 'Hạn trên Tracker khác sheet', 'Booked more than the estimate': 'Book vượt estimate',
-  'Creative finishes on or after the first mix day': 'Creative xong cùng ngày hoặc sau ngày mix đầu tiên', 'Creative version changed after handoff': 'Creative đổi version sau handoff', 'No mix engineer booked for all mix hours': 'Chưa xếp đủ giờ cho người mix',
+  'Creative finishes on or after the first mix day': 'Creative xong cùng ngày hoặc sau ngày mix đầu tiên', 'Creative version changed after handoff': 'Creative đổi version sau handoff',
   'Close': 'Đóng', 'From the Tracker': 'Từ Tracker', 'Planned in Audio Hub': 'Xếp trên Audio Hub', 'Keep this booking after all': 'Giữ lại booking này',
   'Locked. Unlocking lets you plan a change; the Tracker still has the original until you update it there.': 'Đã khóa. Mở khóa để lên kế hoạch đổi; Tracker vẫn giữ bản gốc cho đến khi bạn cập nhật ở đó.',
   'Unlock': 'Mở khóa', 'Lock': 'Khóa', 'Return hours to backlog': 'Trả giờ về danh sách', 'Assign to': 'Giao cho', 'not for this stage': 'không nhận khâu này', 'Day': 'Ngày',
