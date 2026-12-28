@@ -611,7 +611,6 @@ export const PLANNER_VI: Record<string, string> = {
   'Sync details': 'Chi tiết lần đọc',
   'Detailed numbers': 'Số liệu chi tiết',
   'Weekly table': 'Bảng theo tuần',
-  'Timeline': 'Lịch giao bài',
   'Studio holiday': 'Studio nghỉ',
   'Move the deadline of {name} to {date}? Booked work stays where it is.': 'Dời hạn của {name} sang {date}? Lịch làm đã xếp giữ nguyên.',
   '{count} bookings would fall after the deadline.': '{count} lượt book sẽ nằm sau hạn.',

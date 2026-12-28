@@ -26,8 +26,9 @@ import { LogDialog, LogSummary } from './TimeLogs';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
 import { ReadinessLab } from './ReadinessLab';
-import { HealthBadge, TimelineTab, chipBtn, colorOf } from './TimelineTab';
-import { health, itemName, listDeliverables } from './deliverables';
+import { AddWorkDialog, DeliverableDialog, Detail, HealthBadge, QuickFilter, QuickMenu, chipBtn, colorOf, dm, matchesQuick } from './DeliverableViews';
+import { Item, health, itemName, listDeliverables, relatedBookings, saveDeliverable, toDoc } from './deliverables';
+import { LaunchSync } from './LaunchSync';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
 
@@ -36,6 +37,9 @@ type Open =
   | { kind: 'suggest'; taskId: string }
   | { kind: 'task'; taskId?: string }
   | { kind: 'person'; memberId: string; monday?: string }
+  | { kind: 'deliverable'; item?: Item; due?: string; copy?: boolean }
+  | { kind: 'addWork'; memberId?: string; date?: string; itemId?: string }
+  | { kind: 'sync' }
   | { kind: 'deadlines' } | { kind: 'snapshot' } | { kind: 'review' } | { kind: 'logs' } | { kind: 'studio' };
 
 const GROUPS: [BacklogGroup, string][] = [['unallocated', 'Unallocated'], ['partial', 'Partially allocated'], ['review', 'Needs review']];
@@ -161,7 +165,11 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [auto, setAuto] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [tab, setTab] = useState<'lab' | 'timeline' | 'schedule' | 'forecast' | 'spock'>('timeline');
+  const [tab, setTab] = useState<'lab' | 'schedule' | 'forecast' | 'spock'>('schedule');
+  const [dueId, setDueId] = useState('');
+  const [quick, setQuick] = useState<QuickFilter>('');
+  const [who, setWho] = useState<'' | 'available' | 'over' | 'mine'>('');
+  const [showDue, setShowDue] = useState(true);
   const spock = useSpockConfig();
   const [attendanceNote, setAttendanceNote] = useState<Awaited<ReturnType<typeof refreshAttendance>>>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -195,14 +203,34 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
     setAuto(true);
   };
 
+  const today = todayInVietnam();
   const deliverables = listDeliverables(board).filter(i => !i.cancelled);
+  const healthById = new Map(deliverables.map(i => [i.id, health(board, i, today, deliverables)]));
   // A weekend column also opens when something is due on it, so no deadline is hidden.
   const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => weekend || !isWeekend(d) || deliverables.some(i => i.due === d));
   const q = deaccent(filters.q.trim());
   const matches = (x: { title: string; label: string; stage: string }) =>
     (!q || deaccent(`${x.title} ${x.label}`).includes(q)) && (!filters.stage || x.stage === filters.stage);
   const shownBookings = board.bookings.filter(b => matches(b) && (!filters.state || b.state === filters.state) && (!filters.source || b.source === filters.source));
-  const people = board.people.filter(p => !filters.person || p.id === filters.person);
+  // Filters only choose what is drawn: hours are always counted from every booking.
+  const people = board.people.filter(p => {
+    if (filters.person && p.id !== filters.person) return false;
+    if (who === 'mine') return p.id === email;
+    if (who === 'over') return days.some(d => dayLoad(board, p, d).over > 0);
+    if (who === 'available') return days.some(d => d >= today && dayLoad(board, p, d).free > 0);
+    return true;
+  });
+  const shownDue = deliverables.filter(i => {
+    const h = healthById.get(i.id)!;
+    return (!q || deaccent(itemName(i)).includes(q)) && (!filters.person || i.ownerId === filters.person || h.lines.some(l => l.memberId === filters.person))
+      && matchesQuick(i, h, quick, today);
+  });
+  const narrowed = !!(quick || filters.person);
+  const sel = deliverables.find(i => i.id === dueId);
+  const related = sel ? relatedBookings(board, sel, deliverables) : null;
+  const own = new Set(related?.own.map(b => b.id)), before = new Set(related?.before.map(b => b.id));
+  const itemOfTask = new Map(deliverables.flatMap(i => i.tasks.map(x => [x.id, i] as const)));
+  const attention = shownDue.filter(i => ['overdue', 'blocked', 'risk', 'allocate'].includes(healthById.get(i.id)!.key) && i.due && i.due <= addDays(week.monday, 6));
   const backlog = board.tasks.filter(x => !x.completedAt && matches(x)).map(task => ({ task, group: backlogGroup(board, task) })).filter(x => x.group)
     .sort((a, b) => (effectiveDue(a.task) || '9999').localeCompare(effectiveDue(b.task) || '9999') || a.task.title.localeCompare(b.task.title));
   const demand = mixDemand(board, week.monday, addDays(week.monday, 6));
@@ -210,6 +238,22 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const conflictIds = new Set(conflicts.flatMap(c => c.candidates.map(b => b.id)));
   const pending = pendingChanges(board).length, queue = trackerQueue(board).length;
   const stale = !latest || Date.now() - Date.parse(latest.dataUpdatedAt || latest.importedAt) > 24 * 3600 * 1000;
+
+  // Clicking a deadline opens its details and picks its first unbooked task, ready to be placed on a day.
+  const pickDue = (i: Item) => {
+    const on = dueId === i.id;
+    setDueId(on ? '' : i.id);
+    setSelected(on ? '' : i.tasks.find(x => !x.completedAt && remaining(board, x) > 0)?.id ?? '');
+  };
+  const reschedule = (e: React.DragEvent, due: string) => {
+    e.preventDefault();
+    const [kind, id] = e.dataTransfer.getData('text/plain').split(':');
+    const item = kind === 'due' ? deliverables.find(i => i.id === id) : undefined;
+    if (!item || item.due === due) return;
+    const after = relatedBookings(board, item, deliverables).own.filter(b => b.date > due).length;
+    if (!window.confirm(`${t('Move the deadline of {name} to {date}? Booked work stays where it is.', { name: itemName(item), date: dm(due) })}${after ? `\n⚠ ${t('{count} bookings would fall after the deadline.', { count: after })}` : ''}`)) return;
+    run('Move deadline', b => saveDeliverable(b, { ...toDoc(listDeliverables(b).find(x => x.id === id)!), due }));
+  };
 
   const drop = (e: React.DragEvent, memberId: string, date: string) => {
     e.preventDefault();
@@ -235,15 +279,17 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
           <button onClick={() => setOpen({ kind: 'logs' })} className={menuItem}>{t('Time Logged')}</button>
           <button onClick={() => setOpen({ kind: 'deadlines' })} className={menuItem}>{t('Import Deadlines')}</button>
           <button onClick={() => setOpen({ kind: 'snapshot' })} className={menuItem}>{t('Import Tracker Snapshot')}</button>
+          <button onClick={() => setOpen({ kind: 'sync' })} className={menuItem}>{t('Sync Launch Calendar')}</button>
           <button onClick={() => setOpen({ kind: 'studio' })} className={menuItem}>{t('Studio Off')}</button>
         </Menu>
         <button onClick={() => setOpen({ kind: 'review' })} className={secondaryBtn}>{t('Review Changes')} ({pending + queue + conflicts.length})</button>
         <button onClick={() => { setTab('schedule'); startAuto(); }} disabled={refreshing} aria-pressed={auto} className={secondaryBtn}>{refreshing ? t('Refreshing attendance…') : t('Auto Allocate')}{picked.size > 0 && ` (${picked.size})`}</button>
         <button onClick={() => setOpen({ kind: 'task' })} className={primaryBtn}>＋ {t('New Task')}</button>
+        <button onClick={() => setOpen({ kind: 'deliverable', due: today })} className={primaryBtn}>＋ {t('New Deliverable')}</button>
       </header>
 
       <nav className="flex flex-wrap gap-1 border-b" aria-label={t('Planner views')}>
-        {([['timeline', 'Timeline'], ['lab', 'Readiness Lab'], ['schedule', 'Schedule Board'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
+        {([['schedule', 'Schedule Board'], ['lab', 'Readiness Lab'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
@@ -254,11 +300,6 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {tab === 'lab' && <ReadinessLab />}
       {tab === 'spock' && <SpockSync board={board} config={spock.config} email={email} run={run} busy={busy} />}
       {tab === 'forecast' && <ForecastTab board={board} logs={logs} />}
-      {tab === 'timeline' && <TimelineTab board={board} run={run} busy={busy} email={email}
-        onBooking={b => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
-        onAllocate={(taskId, memberId, date, bookingId) => setOpen({ kind: 'allocate', taskId, memberId, date, bookingId })}
-        onPerson={(memberId, date) => setOpen({ kind: 'person', memberId, monday: mondayOf(date) })}
-        onTask={() => setOpen({ kind: 'task' })} />}
       {tab === 'schedule' && <>
       <TeamToday board={board} config={spock.config} latest={latest} onEdit={(memberId, date) => setOpen({ kind: 'person', memberId, monday: mondayOf(date) })} />
       {stale && (
@@ -270,10 +311,16 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       <div className="flex flex-wrap items-center gap-2">
         <WeekNav week={week} />
         <span className="flex-1" />
+        {attention.length > 0 && <span className="text-xs font-bold text-ember">{t('{count} need attention', { count: attention.length })}</span>}
+        <QuickMenu quick={quick} onChange={setQuick} />
         <input type="search" aria-label={t('Search title')} placeholder={t('Search title')} value={filters.q} onChange={filter('q')} className={`${input} !w-40`} />
         <select aria-label={t('Person')} value={filters.person} onChange={filter('person')} className={`${input} !w-auto`}>
           <option value="">{t('Everyone')}</option>{board.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
+        <select aria-label={t('People shown')} value={who} onChange={e => setWho(e.target.value as typeof who)} className={`${input} !w-auto`}>
+          <option value="">{t('All people')}</option><option value="available">{t('Has free time')}</option><option value="over">{t('Over capacity')}</option><option value="mine">{t('My schedule')}</option>
+        </select>
+        {(filters.q || filters.person || quick || who) && <button className="text-xs font-semibold underline" onClick={() => { setFilters(f => ({ ...f, q: '', person: '' })); setQuick(''); setWho(''); }}>{t('Clear filters')}</button>}
         <Menu end label={`${t('Filters')}${[filters.stage, filters.state, filters.source, weekend].filter(Boolean).length ? ` (${[filters.stage, filters.state, filters.source, weekend].filter(Boolean).length})` : ''}`}>
         <label className="text-sm font-semibold flex items-center gap-1.5 px-2 py-1"><input type="checkbox" checked={weekend} onChange={e => setWeekend(e.target.checked)} />{t('Weekend')}</label>
         <select aria-label={t('Stage')} value={filters.stage} onChange={filter('stage')} className={`${input} !w-auto`}>
@@ -306,7 +353,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 <h2 className="text-xs font-bold text-gray-700 uppercase tracking-wide">{t(label)} ({items.length})</h2>
                 <ul className="mt-1.5 space-y-1.5">
                   {items.map(({ task }) => (
-                    <TaskCard key={task.id} email={email} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
+                    <TaskCard key={task.id} email={email} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => { setDueId(''); setSelected(s => (s === task.id ? '' : task.id)); }}
                       onEdit={() => setOpen({ kind: 'task', taskId: task.id })}
                       onSuggest={() => { setSelected(task.id); setOpen({ kind: 'suggest', taskId: task.id }); }} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
                   ))}
@@ -340,25 +387,33 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 </th>)}
               </tr>
               <tr>
-                <th scope="row" className="sticky left-0 z-10 bg-page text-left align-top p-2 border-b-2 border-r">{t('Deliverables')}<span className="block font-normal text-gray-500">{t('By due date')}</span></th>
-                {days.map(d => (
-                  <td key={d} className="align-top p-1.5 border-b-2 border-r">
-                    <div className="max-h-40 overflow-y-auto">
-                      {deliverables.filter(i => i.due === d && (!q || deaccent(itemName(i)).includes(q))).map(i => {
-                        // Clicking a deadline picks its first unbooked task, ready to be placed on a day below.
-                        const next = i.tasks.find(x => !x.completedAt && remaining(board, x) > 0);
-                        const on = i.tasks.some(x => x.id === selected);
-                        return (
-                          <button key={i.id} disabled={!next} aria-pressed={on} title={itemName(i)} onClick={() => setSelected(on ? '' : next!.id)}
-                            className={`${chipBtn} ${colorOf(i.titleId)} ${on ? 'ring-2 ring-brand' : ''}`}>
-                            <span className="block font-bold text-gray-900 break-words">{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
-                            <HealthBadge k={health(board, i, todayInVietnam(), deliverables).key} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </td>
-                ))}
+                <th scope="row" className="sticky left-0 z-10 bg-page text-left align-top p-2 border-b-2 border-r">
+                  <button className="font-bold" aria-expanded={showDue} onClick={() => setShowDue(v => !v)}>{showDue ? '▾' : '▸'} {t('Deliverables')}</button>
+                  <span className="block font-normal text-gray-500">{t('By due date')}</span>
+                </th>
+                {days.map(d => {
+                  const due = shownDue.filter(i => i.due === d);
+                  return (
+                    <td key={d} className="align-top p-1.5 border-b-2 border-r" onDragOver={e => e.preventDefault()} onDrop={e => reschedule(e, d)}>
+                      <div className="max-h-56 overflow-y-auto">
+                        {!showDue ? (due.length > 0 && <b>{due.length}</b>) : due.map(i => {
+                          const h = healthById.get(i.id)!;
+                          return (
+                            <button key={i.id} draggable onDragStart={drag(`due:${i.id}`)} aria-pressed={dueId === i.id} title={itemName(i)} onClick={() => pickDue(i)}
+                              className={`${chipBtn} ${colorOf(i.titleId)} ${dueId === i.id ? 'ring-2 ring-brand' : sel && i.id !== sel.prerequisiteId ? 'opacity-40' : ''}`}>
+                              <span className="block font-bold text-gray-900 break-words">{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
+                              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1">
+                                <HealthBadge k={h.key} />
+                                <span className="text-[11px] font-semibold text-gray-600">{[h.missing > 0 && h.key !== 'delivered' && t('{hours} missing', { hours: hours(h.missing) }), i.dueTime].filter(Boolean).join(' · ')}</span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button aria-label={t('New deliverable due {date}', { date: dm(d) })} onClick={() => setOpen({ kind: 'deliverable', due: d })} className="mt-1 w-full rounded-md text-gray-400 hover:bg-sky hover:text-navy">＋</button>
+                    </td>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -408,16 +463,21 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                               {(g.previewOnly || g.tentative) && <span className="block opacity-80">{t(g.previewOnly ? 'Preview only' : 'Tentative')}</span>}
                             </button>
                           ))}
-                          {mine.map(b => (
+                          {mine.map(b => {
+                            const item = itemOfTask.get(b.taskId);
+                            const dim = (sel && !own.has(b.id) && !before.has(b.id)) || (narrowed && !shownDue.some(i => i.id === item?.id));
+                            return (
                             <button key={b.id} draggable={!b.locked && !b.removal} onDragStart={drag(`booking:${b.id}`)}
-                              onClick={() => setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date })}
-                              className={`mt-1 block w-full text-left rounded-lg px-1.5 py-1 border ${STAGE_COLOR[b.stage]} ${b.state === 'draft' ? 'border-dashed' : 'border-solid'} ${b.removal ? 'line-through opacity-60' : ''}`}>
+                              onClick={() => { if (item) setDueId(item.id); setOpen({ kind: 'allocate', taskId: b.taskId, bookingId: b.id, memberId: b.memberId, date: b.date }); }}
+                              className={`${own.has(b.id) ? 'ring-2 ring-brand' : before.has(b.id) ? 'outline-2 outline-dashed outline-purple-500' : ''} ${dim ? 'opacity-35' : ''} mt-1 block w-full text-left rounded-lg px-1.5 py-1 border ${STAGE_COLOR[b.stage]} ${b.state === 'draft' ? 'border-dashed' : 'border-solid'} ${b.removal ? 'line-through opacity-60' : ''}`}>
                               <span className="block font-bold truncate">{b.locked && <Lock aria-label={t('Locked')} className="w-3 h-3 inline mr-0.5" />}{b.title} {b.label}</span>
-                              <span className="block">{board.tasks.find(x => x.id === b.taskId)?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}</span>
+                              <span className="block">{item?.milestone && `${item.milestone} · `}{board.tasks.find(x => x.id === b.taskId)?.category || t(STAGE_LABEL[b.stage])} · {hours(b.minutes)}{b.role === 'support' && ` · ${t('Support')}`}{item?.due && b.date > item.due && <b className="text-ember"> · {t('after deadline')}</b>}</span>
                               <span className="block opacity-80">{b.scope === 'internal' ? `${t('Internal work')} · ` : ''}{t(b.removal ? 'To be removed' : STATE_LABEL[b.state])}</span>
                               {conflictIds.has(b.id) && <span className={`${chip} bg-rose text-ember`}>{t('Conflict')}</span>}
                             </button>
-                          ))}
+                            );
+                          })}
+                          {!holiday && !isWeekend(date) && <button aria-label={t('Add work for {name} on {date}', { name: p.name, date: dm(date) })} onClick={() => setOpen({ kind: 'addWork', memberId: p.id, date })} className="mt-1 w-full rounded-md text-gray-400 hover:bg-sky hover:text-navy">＋</button>}
                         </td>
                       );
                     })}
@@ -426,7 +486,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
               })}
             </tbody>
           </table>
-          {!people.length && <p className="p-4 text-sm text-gray-600">{t('No active members. An Audio Hub admin adds them on the Access page.')}</p>}
+          {!people.length && <p className="p-4 text-sm text-gray-600">{t(board.people.length ? 'Nobody matches this filter.' : 'No active members. An Audio Hub admin adds them on the Access page.')}</p>}
         </div>
         {task && !hidePanel && (
           <aside className={`${card} !p-3 space-y-2 max-h-[55vh] xl:max-h-[75vh] overflow-y-auto`} aria-label={t('Experience')}>
@@ -442,6 +502,16 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         )}
       </div>
 
+      {deliverables.some(i => !i.due) && (
+        <p className="text-xs text-gray-600">{t('No Due Date')}: {shownDue.filter(i => !i.due).map(i => <button key={i.id} className="font-semibold underline mr-2" onClick={() => pickDue(i)}>{itemName(i)}</button>)}</p>
+      )}
+      {sel ? <Detail email={email} board={board} item={sel} all={deliverables} h={healthById.get(sel.id)!} run={run} busy={busy} today={today}
+        inRange={days.includes(sel.due)} onShow={() => week.show(sel.due)} onClose={() => { setDueId(''); setSelected(''); }}
+        onEdit={() => setOpen({ kind: 'deliverable', item: sel })} onCopy={() => setOpen({ kind: 'deliverable', item: sel, copy: true })}
+        onAdd={() => setOpen({ kind: 'addWork', itemId: sel.id })}
+        onAllocate={(taskId, memberId, date) => setOpen({ kind: 'allocate', taskId, memberId, date })} />
+        : <p className="text-xs text-gray-500">{t('Select a deliverable to see who works on it. Drag a deadline to move it; drag work to move or reassign it.')}</p>}
+
       </>}
 
       {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} library={library} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
@@ -456,6 +526,10 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={open.monday ?? week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }}
         onReview={() => { setOpen({ kind: 'review' }); setError(''); }} onSnapshot={() => { setOpen({ kind: 'snapshot' }); setError(''); }} />}
+      {open?.kind === 'deliverable' && <DeliverableDialog board={board} all={deliverables} item={open.item} due={open.due} copy={open.copy} run={run} busy={busy} onClose={() => setOpen(null)} onSaved={setDueId} />}
+      {open?.kind === 'addWork' && <AddWorkDialog board={board} all={deliverables} itemId={open.itemId} onClose={() => setOpen(null)}
+        onPick={taskId => setOpen({ kind: 'allocate', taskId, memberId: open.memberId, date: open.date })} onNewTask={() => setOpen({ kind: 'task' })} />}
+      {open?.kind === 'sync' && <LaunchSync board={board} run={run} busy={busy} onClose={() => setOpen(null)} />}
       {open?.kind === 'logs' && <LogSummary board={board} logs={logs} onClose={() => setOpen(null)} />}
       {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'studio' && <StudioOffDialog board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
