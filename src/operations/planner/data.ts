@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, onSnapshot, query, runTransaction, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import { friendlyError, useOpsMembers } from '../data';
-import { Board, Booking, Col, Day, Deliverable, PersonSettings, PlanError, Task, TimeLog, Write, planningPeople, withActuals, withFinalDue } from './model';
+import { Board, Booking, Col, Day, Deliverable, PersonSettings, PlanError, Task, TimeLog, TrailerFlow, Write, planningPeople, stampBookings, withActuals, withFinalDue } from './model';
 import type { Snapshot } from './imports';
 
 type Slice<T> = { items: T[]; loaded: boolean; error: string | null };
@@ -36,13 +36,14 @@ export const useBoard = (planner: boolean, email: string) => {
   // Members may only query their own log (firestore.rules).
   const logs = useList<TimeLog>('plannerTimeLogs', true, planner ? undefined : email);
   const deliverables = useList<Deliverable>('plannerDeliverables', planner);
+  const trailers = useList<TrailerFlow>('plannerTrailers', planner);
   const members = useOpsMembers(planner);
-  const all = [tasks, bookings, days, settings, snapshots, logs, deliverables];
+  const all = [tasks, bookings, days, settings, snapshots, logs, deliverables, trailers];
   const board: Board = useMemo(() => ({
     // actualMinutes is derived here; writes start from fetchBoard(), so it is never stored.
     tasks: withFinalDue(withActuals(tasks.items, logs.items), deliverables.items), bookings: bookings.items, days: days.items,
-    people: planningPeople(members.items, settings.items, bookings.items), deliverables: deliverables.items,
-  }), [deliverables.items, tasks.items, bookings.items, days.items, members.items, settings.items, logs.items]);
+    people: planningPeople(members.items, settings.items, bookings.items), deliverables: deliverables.items, trailers: trailers.items,
+  }), [trailers.items, deliverables.items, tasks.items, bookings.items, days.items, members.items, settings.items, logs.items]);
   const latest = useMemo(() => snapshots.items.filter(s => !s.rows || s.rows.some(r => r.type === 'booking')).sort((a, b) => b.importedAt.localeCompare(a.importedAt))[0], [snapshots.items]);
   return {
     board, latest, logs: logs.items,
@@ -53,10 +54,10 @@ export const useBoard = (planner: boolean, email: string) => {
 
 const fetchBoard = async (): Promise<Board> => {
   const read = async <T,>(name: string) => (await getDocsFromServer(collection(db, name))).docs.map(d => ({ ...d.data(), id: d.id }) as T);
-  const [tasks, bookings, days, settings, members, deliverables] = await Promise.all([
-    read<Task>('plannerTasks'), read<Booking>('plannerBookings'), read<Day>('plannerDays'), read<PersonSettings>('plannerPeople'), read<any>('operationsMembers'), read<Deliverable>('plannerDeliverables'),
+  const [tasks, bookings, days, settings, members, deliverables, trailers] = await Promise.all([
+    read<Task>('plannerTasks'), read<Booking>('plannerBookings'), read<Day>('plannerDays'), read<PersonSettings>('plannerPeople'), read<any>('operationsMembers'), read<Deliverable>('plannerDeliverables'), read<TrailerFlow>('plannerTrailers'),
   ]);
-  return { tasks: withFinalDue(tasks, deliverables), bookings, days, people: planningPeople(members, settings, bookings), deliverables };
+  return { tasks: withFinalDue(tasks, deliverables), bookings, days, people: planningPeople(members, settings, bookings), deliverables, trailers };
 };
 
 // `partial`: revert whatever is still untouched instead of refusing everything.
@@ -66,7 +67,7 @@ const stable = (v: unknown): string => JSON.stringify(v, (_k, x) =>
   x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
 
 const currentOf = (board: Board, col: Col, id: string) => {
-  const list: { id: string }[] = col === 'plannerTasks' ? board.tasks : col === 'plannerBookings' ? board.bookings : col === 'plannerDays' ? board.days : col === 'plannerDeliverables' ? board.deliverables ?? [] : [];
+  const list: { id: string }[] = col === 'plannerTasks' ? board.tasks : col === 'plannerBookings' ? board.bookings : col === 'plannerDays' ? board.days : col === 'plannerDeliverables' ? board.deliverables ?? [] : col === 'plannerTrailers' ? board.trailers ?? [] : [];
   return list.find(x => x.id === id) ?? null;
 };
 
@@ -77,7 +78,7 @@ export const commit = async (
   for (let attempt = 0; attempt < 5; attempt++) {
     const rev = (await getDocFromServer(meta)).data()?.rev ?? 0;
     const board = await fetchBoard();
-    const writes = plan(board);
+    const writes = stampBookings(board, plan(board));
     // Nothing to change: no version bump and no audit entry.
     if (!writes.length) return { label: action, writes: [], expect: [] };
     // A booking is at most a few documents; imports stay far below Firestore's 500 writes per transaction.

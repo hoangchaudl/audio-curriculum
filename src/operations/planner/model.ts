@@ -54,6 +54,18 @@ export interface Deliverable {
   delivered: string; // YYYY-MM-DD, '' = not yet
   cancelled: boolean; // kept for history, hidden from the schedule
   prerequisiteId: string; blocker: string; notes: string; link: string;
+  block?: Block; // details of `blocker`
+}
+// What a blocker holds up ('' = the whole deliverable), who it waits on, and when that is expected.
+export interface Block { taskId: string; source: string; at: string; by: string; eta: string; status: 'open' | 'chasing' }
+
+// plannerTrailers/{deliverableId}: where a trailer is in its process. Each number is the Creative
+// version that step happened for (0 = never), so a newer version cancels it without clearing it.
+export interface TrailerFlow {
+  id: string; version: number; sent: number; approved: number; mixDone: number;
+  // Written by an earlier build only: kept so those records still read and save.
+  assets?: { received: string; syncCut: string; voice: string; framelock: string };
+  history: { action: string; version: number; by: string; at: string; note: string }[];
 }
 
 export interface SheetInfo { pod: string; voiceReady: string; externalCr1: string; final: string; batch: string }
@@ -76,6 +88,8 @@ export interface Booking {
   locked: boolean;
   visible: boolean; // the assigned member may read it
   externalId: string;
+  // Copied from the task and its deadline on every write, because members cannot read those (stampBookings).
+  category?: string; due?: string; link?: string;
 }
 
 // plannerDays/{memberId}_{date}. No leave reasons, ever.
@@ -117,7 +131,7 @@ export interface Person {
   excluded?: boolean; // left out of capacity totals and forecasts; access is unaffected
 }
 
-export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[]; deliverables?: Deliverable[] }
+export interface Board { tasks: Task[]; bookings: Booking[]; days: Day[]; people: Person[]; deliverables?: Deliverable[]; trailers?: TrailerFlow[] }
 
 export const planningPeople = (members: OpsMember[], settings: PersonSettings[], bookings: Booking[] = []): Person[] =>
   members
@@ -243,7 +257,7 @@ const shortens = (a: string, b: string) => {
 export const withFinalDue = (tasks: Task[], deliverables: Deliverable[]): Task[] => {
   const finals = new Map<string, { title: string; due: string }[]>();
   for (const d of deliverables) {
-    if (d.cancelled || !d.due || d.milestone.trim().toUpperCase() !== 'F') continue;
+    if (d.cancelled || !d.due || d.milestone?.trim().toUpperCase() !== 'F') continue;
     for (const e of episodes(d.label)) finals.set(e, [...(finals.get(e) ?? []), { title: slug(d.title), due: d.due }]);
   }
   const dueOf = (title: string, episode: string) => {
@@ -262,15 +276,39 @@ export const creativeOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'creative');
 export const mixOf = (board: Board, task: Task) =>
   board.tasks.find(t => t.deliverableId === task.deliverableId && t.stage === 'mix');
-export const handoffReady = (board: Board, mix: Task) =>
-  board.tasks.filter(t => t.deliverableId === mix.deliverableId && t.stage === 'creative').every(c => c.handoffVersion === c.version);
+export const creativeTasks = (board: Board, deliverableId: string) => board.tasks.filter(t => t.deliverableId === deliverableId && t.stage === 'creative');
+export const isTrailer = (board: Board, deliverableId: string) => board.tasks.some(t => t.deliverableId === deliverableId && t.stage !== 'internal' && t.kind === 'trailer');
+export const trailerFlow = (board: Board, id: string): TrailerFlow => board.trailers?.find(f => f.id === id)
+  ?? { id, version: Math.max(1, ...creativeTasks(board, id).map(c => c.version)), sent: 0, approved: 0, mixDone: 0, history: [] };
+// A trailer is approved only by a Producer answer recorded for the version every Creative task is on.
+const producerApproved = (board: Board, id: string) => {
+  const flow = trailerFlow(board, id), creative = creativeTasks(board, id);
+  return creative.length > 0 && flow.approved === flow.version && creative.every(c => c.version === flow.version);
+};
+export type TrailerStage = 'creative' | 'qc' | 'mix' | 'delivered';
+export const trailerStage = (board: Board, id: string): TrailerStage => {
+  const flow = trailerFlow(board, id);
+  if (producerApproved(board, id)) return flow.mixDone === flow.version && board.deliverables?.find(d => d.id === id)?.delivered ? 'delivered' : 'mix';
+  return flow.sent === flow.version ? 'qc' : 'creative';
+};
+// A missing tick means "not checked", so a trailer is never held by it; its problems are reported as a blocker.
+export const assetsHold = (t: Task) => t.stage === 'creative' && t.kind !== 'trailer' && !t.assetsReady;
+// Older trailers that only carry handoffVersion are not proof of a Producer review.
+export const handoffReady = (board: Board, mix: Task) => (mix.kind === 'trailer' ? producerApproved(board, mix.deliverableId)
+  : creativeTasks(board, mix.deliverableId).every(c => c.handoffVersion === c.version));
+// '' = this trailer may be marked sent to the client.
+export const deliveryBlock = (board: Board, id: string) => {
+  if (!isTrailer(board, id)) return '';
+  if (!producerApproved(board, id)) return 'The Producer has not approved this version.';
+  return trailerFlow(board, id).mixDone === trailerFlow(board, id).version ? '' : 'The mix for this version is not done.';
+};
 
 // Warnings that need a person to look, per task. Nothing is ever moved automatically.
 export const taskWarnings = (board: Board, task: Task): string[] => {
   const out: string[] = [];
   const mine = board.bookings.filter(b => b.taskId === task.id && active(b));
   const due = effectiveDue(task);
-  if (!due && task.stage !== 'internal') out.push('No due date');
+  if (!due && task.stage !== 'internal') out.push('No Due Date');
   if (due && mine.some(b => b.date > due)) out.push('Booked after the due date');
   if (task.trackerDue && task.sheetDue && task.trackerDue !== task.sheetDue) out.push('Tracker deadline differs from the sheet');
   if (mine.reduce((s, b) => s + b.minutes, 0) > task.estimatedMinutes) out.push('Booked more than the estimate');
@@ -329,7 +367,10 @@ export const checkAllocation = (board: Board, a: Allocation) => {
   if (!due) { if (task.stage !== 'internal') soft.push('The due date is unknown.'); }
   else if (a.date > due) soft.push('After the due date.');
   else if (a.date === due && task.scope === 'production') soft.push('No day left for review before the due date.');
-  if (task.stage === 'creative' && !task.assetsReady) soft.push('Assets are not ready yet.');
+  if (assetsHold(task)) soft.push('Assets are not ready yet.');
+  if (task.kind === 'trailer' && task.stage === 'creative' && a.role === 'primary'
+    && board.bookings.some(b => b.taskId === task.id && b.id !== a.bookingId && active(b) && b.role === 'primary' && b.memberId !== a.memberId))
+    soft.push('This trailer already has another Audio Creative in charge.');
 
   if (load.status === 'unknown') notes.push('Availability for that day is not recorded.');
   if (task.stage === 'mix' && !handoffReady(board, task)) notes.push('Reserved: waiting for the Creative handoff.');
@@ -369,7 +410,7 @@ export const summariseLogs = (logs: TimeLog[], by: LogGroup, tasks: Task[], peop
 };
 
 // ----- writes -----
-export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots' | 'plannerDeliverables';
+export type Col = 'plannerTasks' | 'plannerBookings' | 'plannerDays' | 'plannerPeople' | 'plannerSnapshots' | 'plannerDeliverables' | 'plannerTrailers';
 export interface Write { col: Col; id: string; data: object | null }
 export class PlanError extends Error {}
 
@@ -429,23 +470,51 @@ export const pendingChanges = (board: Board) => board.bookings.filter(b => (b.st
 export const trackerQueue = (board: Board) =>
   board.bookings.filter(b => b.scope === 'production' && (b.removal === 'approved' || (!b.removal && b.state === 'approved')));
 
-export const approve = (board: Board, ids: string[]): Write[] => ids.map(id => {
-  const b = booking(board, id);
-  if (b.removal === 'draft') return b.scope === 'internal' ? del(id) : put({ ...b, removal: 'approved' });
+// A second press, or a second tab, finds nothing left to do: never a second request, never a step back.
+export const approve = (board: Board, ids: string[]): Write[] => pendingChanges(board).filter(b => ids.includes(b.id)).map(b => {
+  if (b.removal === 'draft') return b.scope === 'internal' ? del(b.id) : put({ ...b, removal: 'approved' });
   return put({ ...b, state: b.scope === 'internal' ? 'confirmed' : 'approved' });
 });
 
 // Manual "I typed this into the Tracker". Not the same as verified.
-export const markEntered = (board: Board, ids: string[]): Write[] => ids.map(id => {
-  const b = booking(board, id);
-  return b.removal === 'approved' ? del(id) : put({ ...b, state: 'entered' });
+export const markEntered = (board: Board, ids: string[]): Write[] => trackerQueue(board).filter(b => ids.includes(b.id))
+  .map(b => (b.removal === 'approved' ? del(b.id) : put({ ...b, state: 'entered' })));
+
+export const formatChanges = (board: Board, bookings: Booking[]) => bookings
+  .map(b => ({ b, name: board.people.find(p => p.id === b.memberId)?.name ?? b.memberId, task: board.tasks.find(t => t.id === b.taskId) }))
+  .sort((x, y) => x.name.localeCompare(y.name, 'vi') || x.b.date.localeCompare(y.b.date))
+  .map(({ b, name, task }) => [b.removal ? 'REMOVE' : 'BOOK', name, b.date, b.title, b.label, STAGE_LABEL[b.stage], task?.category ?? '', hours(b.minutes), (task && effectiveDue(task)) || ''].join('\t'))
+  .join('\n');
+
+// ----- what a member sees about their booking -----
+const apply = <T extends { id: string }>(list: T[], writes: Write[], col: Col) => {
+  const out = new Map(list.map(x => [x.id, x]));
+  for (const w of writes) if (w.col === col) { if (w.data) out.set(w.id, w.data as T); else out.delete(w.id); }
+  return [...out.values()];
+};
+export const applyWrites = (board: Board, writes: Write[]): Board => ({
+  ...board, bookings: apply(board.bookings, writes, 'plannerBookings'), tasks: apply(board.tasks, writes, 'plannerTasks'),
 });
 
-export const formatChanges = (bookings: Booking[], people: Person[]) => bookings
-  .map(b => ({ b, name: people.find(p => p.id === b.memberId)?.name ?? b.memberId }))
-  .sort((x, y) => x.name.localeCompare(y.name, 'vi') || x.b.date.localeCompare(y.b.date))
-  .map(({ b, name }) => [b.removal ? 'REMOVE' : 'BOOK', name, b.date, b.title, b.label, STAGE_LABEL[b.stage], hours(b.minutes)].join('\t'))
-  .join('\n');
+// Adds category, deadline and link to the writes, for every booking written or whose task facts change.
+// Bookings made before these fields existed are filled in by the next write, a batch at a time.
+export const stampBookings = (board: Board, writes: Write[]): Write[] => {
+  if (!writes.length) return writes;
+  const deliverables = apply(board.deliverables ?? [], writes, 'plannerDeliverables');
+  const facts = (tasks: Task[], docs: Deliverable[]) => new Map(tasks.map(t => [t.id, {
+    category: t.category ?? '', due: effectiveDue(t), link: docs.find(d => d.id === t.deliverableId)?.link ?? '',
+  }]));
+  const before = facts(board.tasks, board.deliverables ?? []);
+  const after = facts(withFinalDue(apply(board.tasks, writes, 'plannerTasks'), deliverables), deliverables);
+  const written = new Set(writes.filter(w => w.col === 'plannerBookings').map(w => w.id));
+  const out = new Map(writes.map(w => [`${w.col}/${w.id}`, w]));
+  for (const b of apply(board.bookings, writes, 'plannerBookings')) {
+    const now = after.get(b.taskId), old = before.get(b.taskId);
+    const changed = !!now && !!old && JSON.stringify(now) !== JSON.stringify(old);
+    if (now && (written.has(b.id) || changed || (b.due === undefined && out.size < 400))) out.set(`plannerBookings/${b.id}`, { col: 'plannerBookings', id: b.id, data: { ...b, ...now } });
+  }
+  return [...out.values()];
+};
 
 // ----- tasks -----
 export interface NewTask {

@@ -107,7 +107,7 @@ describe('capacity', () => {
     expect(of(plan, t).map(b => b.date)).toEqual([day_(3)]);
   });
   it('asks for a reason for the due date itself, and keeps unready assets out of saving', () => {
-    const due = task('One', 2), late = task('Two', 2, { assetsReady: false, label: 'T2' });
+    const due = task('One', 2), late = task('Two', 2, { assetsReady: false, label: 'T2', kind: 'episode' });
     const board = boardOf([member('an')], [due, late], [FRI]);
     const plan = autoAllocate(input(board));
     const ids = saveable(board, plan, [due.id, late.id]);
@@ -159,7 +159,7 @@ describe('Creative → Mix and engineers', () => {
     const plan = autoAllocate(input(board, { taskIds: [m.id] }));
     expect(plan.blocks).toEqual([]);
     expect(statusOf(plan, m).blockers[0][0]).toContain('Creative is not fully planned');
-    const handed = { ...board, tasks: [{ ...c, handoffVersion: 1 }, m] };
+    const handed = { ...board, tasks: [{ ...c, handoffVersion: 1 }, m], trailers: [{ id: c.deliverableId, version: 1, sent: 1, approved: 1, mixDone: 0, history: [] }] };
     expect(autoAllocate(input(handed, { taskIds: [m.id] })).blocks[0].tentative).toBe(false);
     // A new Creative version after handoff makes it tentative again.
     const changed = { ...board, tasks: [{ ...c, handoffVersion: 1, version: 2 }, m], bookings: [booking('b', 'an', MON, 6, { taskId: c.id })] };

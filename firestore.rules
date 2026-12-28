@@ -772,7 +772,8 @@ service cloud.firestore {
     function plannerBookingValid(id) {
       let d = request.resource.data;
       return d.keys().hasOnly(['id', 'taskId', 'title', 'label', 'stage', 'scope', 'memberId', 'date', 'minutes', 'role',
-                               'source', 'state', 'removal', 'locked', 'visible', 'externalId']) &&
+                               'source', 'state', 'removal', 'locked', 'visible', 'externalId', 'category', 'due', 'link']) &&
+             d.get('category', '') is string && d.get('due', '') is string && d.get('link', '') is string &&
              d.id == id && d.memberId is string &&
              d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
              d.minutes is int && d.minutes > 0 && d.minutes <= 1440 &&
@@ -808,7 +809,16 @@ service cloud.firestore {
       let d = request.resource.data;
       let b = get(/databases/$(database)/documents/plannerBookings/$(d.bookingId)).data;
       return b.memberId == tokenEmail() && b.visible == true && b.taskId == d.taskId && b.stage == d.stage &&
-             b.title == d.title && b.label == d.label;
+             b.title == d.title && b.label == d.label && (d.stage != 'mix' || plannerMixOpen(d.taskId));
+    }
+    // Trailer mix hours need the Producer's approval of the current Creative version.
+    function plannerMixOpen(taskId) {
+      let task = /databases/$(database)/documents/plannerTasks/$(taskId);
+      return !exists(task) || get(task).data.get('kind', '') != 'trailer' || plannerApproved(get(task).data.deliverableId);
+    }
+    function plannerApproved(id) {
+      let flow = /databases/$(database)/documents/plannerTrailers/$(id);
+      return exists(flow) && get(flow).data.approved == get(flow).data.version;
     }
     match /plannerDays/{id} {
       allow read: if isOpsLeader();
@@ -821,14 +831,28 @@ service cloud.firestore {
     // Deadline milestones. Effort stays on the tasks; cancelled ones are kept, not deleted.
     match /plannerDeliverables/{id} {
       allow read: if isOpsLeader();
-      allow create, update: if plannerWrite() && plannerDeliverableValid(id);
+      allow create, update: if plannerWrite() && plannerDeliverableValid(id) && plannerDeliveryOk(id);
       allow delete: if plannerWrite();
+    }
+    // Newly delivered: a trailer's flow (written first or together) must have approval and mix on its version.
+    // shortcut: a trailer that never had a flow document is only stopped by the app; rules cannot search its tasks.
+    function plannerDeliveryOk(id) {
+      let delivered = request.resource.data.delivered;
+      let flow = /databases/$(database)/documents/plannerTrailers/$(id);
+      return delivered == '' || (resource != null && resource.data.delivered == delivered) || !existsAfter(flow) ||
+             (getAfter(flow).data.approved == getAfter(flow).data.version && getAfter(flow).data.mixDone == getAfter(flow).data.version);
+    }
+    function plannerBlockValid(k) {
+      return k is map && k.keys().hasOnly(['taskId', 'source', 'at', 'by', 'eta', 'status']) && k.keys().size() == 6 &&
+             k.taskId is string && k.source is string && k.source.size() <= 100 && k.at is string && k.by is string &&
+             k.eta is string && (k.eta == '' || k.eta.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) && k.status in ['open', 'chasing'];
     }
     function plannerDeliverableValid(id) {
       let d = request.resource.data;
       return d.keys().hasOnly(['id', 'titleId', 'title', 'label', 'milestone', 'due', 'dueTime', 'ownerId', 'priority',
-                               'delivered', 'cancelled', 'prerequisiteId', 'blocker', 'notes', 'link']) &&
-             d.keys().size() == 15 && d.id == id &&
+                               'delivered', 'cancelled', 'prerequisiteId', 'blocker', 'notes', 'link', 'block']) &&
+             d.keys().size() == ('block' in d ? 16 : 15) && d.id == id &&
+             (!('block' in d) || plannerBlockValid(d.block)) &&
              d.title is string && d.title.size() > 0 && d.title.size() <= 200 &&
              d.label is string && d.label.size() <= 60 && d.milestone is string && d.milestone.size() <= 40 &&
              d.due is string && (d.due == '' || d.due.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')) &&
@@ -837,6 +861,28 @@ service cloud.firestore {
              d.prerequisiteId is string && d.prerequisiteId != id &&
              d.blocker is string && d.blocker.size() <= 300 && d.notes is string && d.notes.size() <= 2000 &&
              d.link is string && (d.link == '' || d.link.matches('^https://.*')) && d.link.size() <= 500;
+    }
+    // Trailer process. Only leadership and admins record it, including the Producer's answer.
+    match /plannerTrailers/{id} {
+      allow read: if isOpsLeader();
+      allow create, update: if plannerWrite() && plannerTrailerValid(id);
+      allow delete: if plannerWrite();
+    }
+    function plannerTrailerValid(id) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['id', 'version', 'sent', 'approved', 'mixDone', 'history', 'assets']) &&
+             d.keys().hasAll(['id', 'version', 'sent', 'approved', 'mixDone', 'history']) &&
+             (!('assets' in d) || plannerAssetsValid(d.assets)) &&
+             d.id == id && d.version is int && d.version >= 1 &&
+             d.sent is int && d.sent >= 0 && d.sent <= d.version &&
+             d.approved is int && d.approved >= 0 && d.approved <= d.sent &&
+             d.mixDone is int && (d.mixDone == 0 || (d.mixDone == d.version && d.approved == d.version)) &&
+             d.history is list && d.history.size() <= 100;
+    }
+    function plannerAssetsValid(a) {
+      return a is map && a.keys().hasOnly(['received', 'syncCut', 'voice', 'framelock']) && a.keys().size() == 4 &&
+             a.received is string && a.syncCut is string && a.syncCut.size() <= 500 &&
+             a.voice is string && a.voice.size() <= 500 && a.framelock is string;
     }
     match /plannerPeople/{id} {
       allow read: if isOpsLeader();

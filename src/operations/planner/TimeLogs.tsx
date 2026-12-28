@@ -25,7 +25,12 @@ export const LogDialog: React.FC<{ booking?: Booking; log?: TimeLog; email: stri
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true); setError('');
     try { await work(); onClose(); }
-    catch (e) { console.error('Planner: time log', e); setError(friendlyError(e)); setBusy(false); }
+    catch (e) {
+      console.error('Planner: time log', e);
+      // firestore.rules refuses trailer mix hours without the Producer's approval.
+      setError(from.stage === 'mix' && (e as { code?: string }).code === 'permission-denied' ? 'Trailer mix hours can be logged only after the Producer approves.' : friendlyError(e));
+      setBusy(false);
+    }
   };
 
   return (

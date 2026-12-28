@@ -10,10 +10,11 @@ import { Banner } from '../pages';
 import { Undo, commit, undoWrites, useBoard } from './data';
 import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
-  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, loggedMinutes, mixDemand, mondayOf, pendingChanges,
+  TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
-  holidayOn,
+  holidayOn, loggedMinutes,
 } from './model';
+import { TrailerPanel } from './TrailerPanel';
 import { ExperiencePanel } from './Experience';
 import { reconcile } from './imports';
 import { useLibrary } from './libraryData';
@@ -24,6 +25,7 @@ import { AllocateDialog, DeadlineImport, PTO_STRIPES, PersonDialog, ReviewDialog
 import { LogDialog, LogSummary } from './TimeLogs';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
+import { ReadinessLab } from './ReadinessLab';
 import { TimelineTab } from './TimelineTab';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
@@ -158,7 +160,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [auto, setAuto] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
-  const [tab, setTab] = useState<'timeline' | 'schedule' | 'forecast' | 'spock'>('timeline');
+  const [tab, setTab] = useState<'lab' | 'timeline' | 'schedule' | 'forecast' | 'spock'>('timeline');
   const spock = useSpockConfig();
   const [attendanceNote, setAttendanceNote] = useState<Awaited<ReturnType<typeof refreshAttendance>>>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -237,8 +239,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         <button onClick={() => setOpen({ kind: 'task' })} className={primaryBtn}>＋ {t('New Task')}</button>
       </header>
 
-      <nav className="flex gap-1 border-b" aria-label={t('Planner views')}>
-        {([['timeline', 'Timeline'], ['schedule', 'Schedule Board'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
+      <nav className="flex flex-wrap gap-1 border-b" aria-label={t('Planner views')}>
+        {([['timeline', 'Timeline'], ['lab', 'Readiness Lab'], ['schedule', 'Schedule Board'], ['forecast', 'Forecast'], ['spock', 'Spock Sync']] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} aria-current={tab === key ? 'page' : undefined}
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
@@ -246,6 +248,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       {error && <Banner tone="error">{t(error)}</Banner>}
       {spock.error && <Banner tone="error">{t(spock.error)}</Banner>}
       {attendanceNote && <Banner>{t(attendanceNote.text, attendanceNote.values)}</Banner>}
+      {tab === 'lab' && <ReadinessLab />}
       {tab === 'spock' && <SpockSync board={board} config={spock.config} email={email} run={run} busy={busy} />}
       {tab === 'forecast' && <ForecastTab board={board} logs={logs} />}
       {tab === 'timeline' && <TimelineTab board={board} run={run} busy={busy} email={email}
@@ -300,7 +303,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                 <h2 className="text-xs font-bold text-gray-700 uppercase tracking-wide">{t(label)} ({items.length})</h2>
                 <ul className="mt-1.5 space-y-1.5">
                   {items.map(({ task }) => (
-                    <TaskCard key={task.id} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
+                    <TaskCard key={task.id} email={email} picked={picked.has(task.id)} onPick={group === 'review' ? undefined : () => setPicked(p => { const n = new Set(p); if (!n.delete(task.id)) n.add(task.id); return n; })} board={board} task={task} selected={selected === task.id} onSelect={() => setSelected(s => (s === task.id ? '' : task.id))}
                       onEdit={() => setOpen({ kind: 'task', taskId: task.id })}
                       onSuggest={() => { setSelected(task.id); setOpen({ kind: 'suggest', taskId: task.id }); }} onDrag={drag(`task:${task.id}`)} run={run} busy={busy} />
                   ))}
@@ -313,8 +316,11 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
               <summary className="cursor-pointer text-xs font-bold text-gray-700">{t('Completed')} ({board.tasks.filter(x => x.completedAt).length})</summary>
               <ul className="mt-1 space-y-1 text-xs">
                 {board.tasks.filter(x => x.completedAt).map(x => (
-                  <li key={x.id} className="flex gap-2"><span className="mr-auto">{x.title} {x.label} · {t(STAGE_LABEL[x.stage])}</span>
-                    <button className="font-semibold underline" disabled={busy} onClick={() => run('Reopen task', b => [putTask({ ...b.tasks.find(y => y.id === x.id)!, completedAt: '' })])}>{t('Reopen')}</button></li>
+                  <li key={x.id} className="flex flex-wrap gap-2"><span className="mr-auto">{x.title} {x.label} · {t(STAGE_LABEL[x.stage])}</span>
+                    {/* A trailer goes back through its stages: a reason, and a new version if the Creative changes. */}
+                    {x.kind !== 'trailer' || (x.stage !== 'creative' && x.stage !== 'mix')
+                      ? <button className="font-semibold underline" disabled={busy} onClick={() => run('Reopen task', b => [putTask({ ...b.tasks.find(y => y.id === x.id)!, completedAt: '' })])}>{t('Reopen')}</button>
+                      : x.stage === 'creative' && <div className="basis-full"><TrailerPanel board={board} id={x.deliverableId} run={run} busy={busy} email={email} /></div>}</li>
                 ))}
               </ul>
             </details>
@@ -437,13 +443,14 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 const TaskCard: React.FC<{
   board: Board; task: Task; selected: boolean; busy: boolean; run: Run;
   onSelect: () => void; onEdit: () => void; onSuggest: () => void; onDrag: (e: React.DragEvent) => void;
-  picked: boolean; onPick?: () => void;
-}> = ({ board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
+  picked: boolean; onPick?: () => void; email: string;
+}> = ({ email, board, task, selected, busy, run, onSelect, onEdit, onSuggest, onDrag, picked, onPick }) => {
   const t = useT();
   const due = effectiveDue(task);
   const left = remaining(board, task);
   const warnings = taskWarnings(board, task);
   const creative = task.stage === 'mix' ? creativeOf(board, task) : undefined;
+  const trailer = task.kind === 'trailer' && (task.stage === 'creative' || task.stage === 'mix');
   const change = (label: string, patch: Partial<Task>) => run(label, b => [putTask({ ...b.tasks.find(x => x.id === task.id)!, ...patch })]);
   return (
     <li className={`relative rounded-xl border p-2.5 text-xs ${selected ? 'ring-2 ring-brand' : ''} ${STAGE_COLOR[task.stage]}`}>
@@ -456,15 +463,16 @@ const TaskCard: React.FC<{
         {task.actualMinutes !== null && <span className="block">{t('Logged {hours}', { hours: hours(task.actualMinutes) })}</span>}
         {creative && (handoffReady(board, task)
           ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 text-white font-semibold px-2 py-0.5"><Check className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />{t('Ready to mix')}</span>
-          : <span className="flex items-center gap-1 opacity-80"><Hourglass className="w-3 h-3 flex-shrink-0" aria-hidden="true" />{t(creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative')}</span>)}
+          : <span className="flex items-center gap-1 opacity-80"><Hourglass className="w-3 h-3 flex-shrink-0" aria-hidden="true" />{t(trailer ? 'Waiting for Producer approval' : creative.completedAt ? 'Waiting for client approval' : 'Waiting for Creative')}</span>)}
         {warnings.map(w => <span key={w} className="block text-ember font-semibold">⚠ {t(w)}</span>)}
       </button>
       {/* After the card button so it sits on top of it; negative margin keeps the tap area large. */}
       {onPick && <label className="absolute top-1 right-1 p-1.5 cursor-pointer"><input type="checkbox" className="block w-4 h-4 accent-brand" checked={picked} onChange={onPick} aria-label={t('Select {name} for Auto Allocate', { name: `${task.title} ${task.label} ${t(STAGE_LABEL[task.stage])}` })} /></label>}
       {selected && <div className="grid grid-cols-[1fr_auto] gap-1.5 mt-2 pt-2 border-t border-current/20">
         {left > 0 && <button onClick={onSuggest} className={`${cardBtn} col-span-2 !bg-brand !border-brand !text-white`}>{t('Suggest PIC')}</button>}
-        {creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
-        <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>
+        {!trailer && creative?.completedAt && !handoffReady(board, task) && <button disabled={busy} onClick={() => run('Client Approved', b => b.tasks.filter(x => x.deliverableId === task.deliverableId && x.stage === 'creative').map(x => putTask({ ...x, handoffVersion: x.version })))} className={`${cardBtn} col-span-2`}><Check className={btnIcon} aria-hidden="true" />{t('Client Approved')}</button>}
+        {trailer ? <div className="col-span-2 rounded-lg bg-surface text-gray-800 p-2"><TrailerPanel board={board} id={task.deliverableId} run={run} busy={busy} email={email} /></div>
+          : <button disabled={busy} title={t('Use when the work is finished and all time is logged.')} onClick={() => change('Mark Done', { completedAt: todayInVietnam() })} className={cardBtn}><Check className={btnIcon} aria-hidden="true" />{t('Mark Done')}</button>}
         <button onClick={onEdit} title={t('Edit')} aria-label={t('Edit')} className={`${cardBtn} !px-2.5`}><Pencil className={btnIcon} aria-hidden="true" /></button>
       </div>}
     </li>

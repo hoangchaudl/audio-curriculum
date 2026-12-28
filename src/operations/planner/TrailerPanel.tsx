@@ -1,0 +1,88 @@
+// The four trailer stages and the one action each allows. Reviewing and Approved are events, not stages.
+import React, { useState } from 'react';
+import { input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
+import { useT } from '../language';
+import { Board, TrailerStage, Write, creativeTasks, todayInVietnam, trailerFlow, trailerStage } from './model';
+import { Dialog, Field } from './dialogs';
+import { Actor, approveCreative, finishMix, mixBooked, reopenMix, requestChanges, sendToClient, sendToProducer } from './trailer';
+import type { Run } from './Planner';
+
+const STEPS: [TrailerStage, string][] = [['creative', 'Creative'], ['qc', 'Producer QC'], ['mix', 'Mix / Master'], ['delivered', 'Delivered']];
+const smallBtn = `${secondaryBtn} !text-xs !px-3 !py-1.5`;
+
+interface Ask { label: string; text?: string; plan: (board: Board, text: string, who: Actor) => Write[] }
+
+export const TrailerPanel: React.FC<{ board: Board; id: string; run: Run; busy: boolean; email: string }> = ({ board, id, run, busy, email }) => {
+  const t = useT();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [text, setText] = useState('');
+  const creative = creativeTasks(board, id);
+  if (!creative.length) return <p className="text-xs font-semibold text-ember">{t('This trailer has no Creative task.')}</p>;
+  const flow = trailerFlow(board, id), stage = trailerStage(board, id), v = flow.version;
+  const sent = board.deliverables?.find(d => d.id === id)?.delivered;
+  // Delivered before this process existed: kept as history, nothing to record.
+  if (sent && stage !== 'delivered') return <p className="text-xs text-gray-600">{t('Delivered before the trailer steps were recorded.')}</p>;
+
+  const at = STEPS.findIndex(x => x[0] === stage);
+  const reserved = board.bookings.some(b => !b.removal && b.stage === 'mix' && board.tasks.some(x => x.id === b.taskId && x.deliverableId === id));
+  const button = (a: Ask, primary?: boolean) => (
+    <button key={a.label} type="button" disabled={busy} className={primary ? primaryBtn : smallBtn} onClick={() => { setText(''); setAsk(a); }}>{t(a.label)}</button>
+  );
+  const changes: Ask = { label: 'Request Changes', text: 'What Has to Change', plan: (b, why, who) => requestChanges(b, id, v, why, who) };
+  const mixFix: Ask = { label: 'Return the Mix', text: 'What Has to Change', plan: (b, why, who) => reopenMix(b, id, v, why, who) };
+  const note = [`v${v}`, v > 1 && stage === 'creative' && t('Revision'), stage !== 'mix' && stage !== 'delivered' && reserved && t('Mix Hours Reserved'),
+    stage === 'mix' && flow.mixDone === v && t('Mix Done, Not Sent Yet')].filter(Boolean).join(' · ');
+
+  return (
+    <div className="space-y-3 text-xs">
+      {/* One rail for the four stages: what is done, where it is, what is left. */}
+      <div>
+        <ol className="grid grid-cols-4 gap-1" aria-label={t('Trailer stages')}>
+          {STEPS.map(([key, label], i) => (
+            <li key={key} aria-current={i === at ? 'step' : undefined}
+              className={`border-t-4 pt-1.5 leading-tight font-bold ${i === at ? 'border-brand text-gray-900' : i < at ? 'border-go text-leaf' : 'border-gray-200 text-gray-500'}`}>
+              {i < at && '✓ '}{t(label)}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-1 text-[11px] text-gray-500">{note}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {stage === 'creative' && <>
+          {button({ label: 'Send to Producer', plan: (b, _, who) => sendToProducer(b, id, v, who) }, true)}
+          {button({ label: 'Creative Done & Producer Approved', plan: (b, _, who) => approveCreative(b, id, v, who, true) })}
+        </>}
+        {stage === 'qc' && button({ label: 'Producer Approved', plan: (b, _, who) => approveCreative(b, id, v, who) }, true)}
+        {stage === 'mix' && (flow.mixDone === v
+          ? button({ label: 'Sent to Client', plan: (b, _, who) => sendToClient(b, id, v, who) }, true)
+          : button({ label: 'Mix Done', text: mixBooked(board, id) ? undefined : 'Who Mixed It Outside the Planner', plan: (b, outside, who) => finishMix(b, id, v, who, outside) }, true))}
+        {stage !== 'creative' && button(changes)}
+        {flow.mixDone === v && button(mixFix)}
+      </div>
+      {flow.history.length > 0 && (
+        <details>
+          <summary className="cursor-pointer font-semibold text-gray-600">{t('History')} ({flow.history.length})</summary>
+          <ul className="mt-1 space-y-0.5 text-gray-600">
+            {[...flow.history].reverse().map(h => <li key={`${h.at}${h.action}`}>v{h.version} · {t(h.action)} · {h.by} · {new Date(h.at).toLocaleString()}{h.note && ` · ${h.note}`}</li>)}
+          </ul>
+        </details>
+      )}
+      {ask && (
+        <Dialog title={`${t(ask.label)} · v${v}`} onClose={() => setAsk(null)} error="">
+          <form className="space-y-3" onSubmit={async e => {
+            e.preventDefault();
+            const who = { by: email, today: todayInVietnam(), at: new Date().toISOString() };
+            await run(ask.label, b => ask.plan(b, text, who));
+            setAsk(null); // a refusal is shown in the planner's banner
+          }}>
+            {ask.text && <Field label={t(ask.text)}><input required maxLength={500} value={text} onChange={e => setText(e.target.value)} className={input} /></Field>}
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy} className={primaryBtn}>{t(busy ? 'Saving…' : 'Confirm')}</button>
+              <button type="button" className={secondaryBtn} onClick={() => setAsk(null)}>{t('Cancel')}</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </div>
+  );
+};

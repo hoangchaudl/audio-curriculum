@@ -188,3 +188,54 @@ describe('availability and calendar settings', () => {
     await assertFails(commit(as('lead'), 1, [[path, day({ reason: 'private' })]]));
   });
 });
+
+describe('planner: trailer process', () => {
+  const flow = (extra = {}) => ({ id: 'd1', version: 1, sent: 1, approved: 1, mixDone: 0, history: [], ...extra });
+  it('only leadership records it, and never an approval or mix out of order', async () => {
+    for (const bad of [flow({ sent: 0 }), flow({ version: 2, mixDone: 1 }), flow({ approved: 0, mixDone: 1 }), flow({ extra: 1 }), flow({ assets: { received: 'x' } })]) {
+      await assertFails(commit(as('lead'), 1, [['plannerTrailers/d1', bad]]));
+    }
+    await assertFails(commit(as('member'), 1, [['plannerTrailers/d1', flow()]]));
+    await assertSucceeds(commit(as('lead'), 1, [['plannerTrailers/d1', flow()]]));
+    await assertFails(getDoc(doc(as('member'), 'plannerTrailers/d1')));
+    await assertSucceeds(commit(as('lead'), 2, [['plannerTrailers/d1', flow({ assets: { received: 'x', syncCut: '', voice: 'bad', framelock: '' } })]]));
+  });
+  it('delivers a trailer only with approval and mix of its current version', async () => {
+    const item = (delivered) => ({
+      id: 'd1', titleId: 'fog', title: 'Fog', label: 'T1', milestone: '', due: '2026-12-31', dueTime: '', ownerId: '', priority: '',
+      delivered, cancelled: false, prerequisiteId: '', blocker: '', notes: '', link: '',
+    });
+    await seed((s) => setDoc(doc(s, 'plannerTrailers/d1'), flow()));
+    await assertSucceeds(commit(as('lead'), 1, [['plannerDeliverables/d1', item('')]]));
+    await assertFails(commit(as('lead'), 2, [['plannerDeliverables/d1', item('2026-12-28')]]));
+    await assertSucceeds(commit(as('lead'), 2, [['plannerDeliverables/d1', item('2026-12-28')], ['plannerTrailers/d1', flow({ mixDone: 1 })]]));
+  });
+  it('a member logs trailer mix hours only while the current version is approved', async () => {
+    const me = emailOf('member');
+    await seed(async (db) => {
+      await setDoc(doc(db, 'plannerTasks/t1'), { kind: 'trailer', deliverableId: 'd1' });
+      await setDoc(doc(db, 'plannerBookings/m'), booking('m', { stage: 'mix', state: 'verified', visible: true }));
+    });
+    const db = as('member');
+    const log = (id) => setDoc(doc(db, `plannerTimeLogs/${id}`), {
+      id, bookingId: 'm', taskId: 't1', memberId: me, title: 'Fake Saga', label: 'T4', stage: 'mix', workDate: '2026-12-28', minutes: 60,
+      type: 'production', reason: '', blocker: '', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await assertFails(log('a'));
+    await seed((s) => setDoc(doc(s, 'plannerTrailers/d1'), flow({ version: 2 })));
+    await assertFails(log('b'));
+    await seed((s) => setDoc(doc(s, 'plannerTrailers/d1'), flow()));
+    await assertSucceeds(log('c'));
+  });
+});
+
+describe('planner: blocker details', () => {
+  const d = (block) => ({ id: 'd9', titleId: 't', title: 'T', label: 'E1', milestone: '', due: '', dueTime: '', ownerId: '', priority: '', delivered: '', cancelled: false, prerequisiteId: '', blocker: 'framelock', notes: '', link: '', ...(block ? { block } : {}) });
+  const good = { taskId: '', source: 'Producer', at: 'x', by: 'lead', eta: '2026-12-29', status: 'open' };
+  it('takes a whole record or none', async () => {
+    await assertSucceeds(commit(as('lead'), 1, [['plannerDeliverables/d9', d(good)]]));
+    await assertFails(commit(as('lead'), 2, [['plannerDeliverables/d9', d({ ...good, eta: 'soon' })]]));
+    await assertFails(commit(as('lead'), 2, [['plannerDeliverables/d9', d({ source: 'x' })]]));
+    await assertSucceeds(commit(as('lead'), 2, [['plannerDeliverables/d9', d()]]));
+  });
+});

@@ -2,11 +2,11 @@
 // calendar as a person who can see it and posts the events here, so the calendar is never
 // shared with a service account. Saves only new and changed events, the ones the Sync button
 // ticks by itself. Removed events and possible duplicates wait for a person. The service
-// account bypasses firestore.rules, so it writes only: deliverables, their tasks, the board
-// version and one audit entry.
+// account bypasses firestore.rules, so it writes only: deliverables, their tasks, the deadline
+// copied onto those tasks' bookings, the board version and one audit entry.
 import { DATABASE, fields, serviceToken, store } from './spock-cron.js';
 import { LaunchEvent, applyLaunch, launchRange, planLaunch, toLaunchEvents } from '../src/operations/planner/launchPlan.js';
-import { todayInVietnam } from '../src/operations/planner/model.js';
+import { stampBookings, todayInVietnam } from '../src/operations/planner/model.js';
 import type { Board, Write } from '../src/operations/planner/model.js';
 
 interface Options { token: string; events: LaunchEvent[]; firestore: string; now?: () => Date }
@@ -19,8 +19,8 @@ export const runLaunchSync = async ({ token, events, firestore, now = () => new 
     // Read the board version first: if anyone writes afterwards, the commit is refused.
     const meta = await db.get('plannerMeta/board');
     const rev = meta ? Number(meta.fields.rev.integerValue) : 0;
-    const [tasks, deliverables] = await Promise.all([db.list('plannerTasks'), db.list('plannerDeliverables')]);
-    const board: Board = { tasks, deliverables, bookings: [], days: [], people: [] };
+    const [tasks, deliverables, bookings] = await Promise.all([db.list('plannerTasks'), db.list('plannerDeliverables'), db.list('plannerBookings')]);
+    const board: Board = { tasks, deliverables, bookings, days: [], people: [] };
     const pending = planLaunch(board, events, range).changes.filter(c => c.kind === 'new' || c.kind === 'changed');
     const writes: Write[] = [];
     let applied = 0, skipped = 0;
@@ -32,7 +32,7 @@ export const runLaunchSync = async ({ token, events, firestore, now = () => new 
     }
     if (!writes.length) return { status: 'read', applied: 0, skipped };
     // The JSON round trip drops undefined values, which Firestore cannot store.
-    const commit: object[] = writes.map(w => ({
+    const commit: object[] = stampBookings(board, writes).map(w => ({
       update: { name: db.name(`${w.col}/${w.id}`), fields: fields(JSON.parse(JSON.stringify(w.data))) },
     }));
     commit.push(

@@ -10,7 +10,7 @@ import {
 } from './matching';
 import {
   Allocation, Board, PlanError, Person, Task, Write, addDays, allocate, checkAllocation, creativeOf, dayLoad, dueSource, effectiveDue,
-  handoffReady, hours, isWeekend, isConfirmed, mixOf, planned, remaining,
+  handoffReady, hours, isWeekend, isConfirmed, mixOf, planned, remaining, assetsHold
 } from './model';
 
 export interface Policy {
@@ -188,7 +188,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
     if (end < from) { stop('constraint', ['No working day left before {date} (with review time). Change the deadline to plan it.', { date: due }]); continue; }
     if (dates[0] && upTo(end) < 0) { stop('constraint', ['The deadline is outside the planning window']); continue; }
     if (due && due > policy.to) result.warnings.push(['The deadline is after the planning window: only days up to {date} are used', { date: policy.to }]);
-    if (task.stage === 'creative' && !task.assetsReady) result.warnings.push(['Assets are not ready: preview only, not saved']);
+    if (assetsHold(task)) result.warnings.push(['Assets are not ready: preview only, not saved']);
     if (task.stage === 'mix' && !handoffReady(board, task)) result.warnings.push(['Tentative hold: the Creative handoff is not confirmed']);
 
     // Evidence from Smart Matching, then one comparison over everyone who may take this task.
@@ -460,7 +460,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
   }
 
   // Preview-only work, and the mixes that depend on it, are never saved.
-  const unsafe = new Set(board.tasks.filter(t => t.stage === 'creative' && !t.assetsReady).map(t => t.deliverableId));
+  const unsafe = new Set(board.tasks.filter(assetsHold).map(t => t.deliverableId));
   const blocks = best.blocks.map(b => {
     const t = board.tasks.find(x => x.id === b.taskId)!;
     return { ...b, previewOnly: unsafe.has(t.deliverableId) && (t.stage === 'creative' || (t.stage === 'mix' && !handoffReady(board, t))) };
@@ -510,7 +510,7 @@ export const preflight = (board: Board, taskIds: string[], today: string, policy
     unknownDays: loads.filter(l => !l.known && l.load.capacity > 0).length,
     missingEstimate: tasks.filter(t => !(t.estimatedMinutes > 0)).length,
     missingDue: tasks.filter(t => !effectiveDue(t) && t.stage !== 'internal').length,
-    blocked: tasks.filter(t => t.stage === 'creative' && !t.assetsReady).length,
+    blocked: tasks.filter(assetsHold).length,
     unlinkedMix: tasks.filter(t => t.stage === 'creative' && !mixOf(board, t)).length,
     unselectedMix: tasks.flatMap(t => { const m = t.stage === 'creative' ? mixOf(board, t) : undefined; return m && remaining(board, m) > 0 && !taskIds.includes(m.id) ? [m.id] : []; }),
     booked: loads.reduce((s, l) => s + l.load.booked, 0),

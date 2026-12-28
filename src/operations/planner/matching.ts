@@ -4,7 +4,7 @@ import { MASTERY_CRITERIA, MasteryId, EvalTier, OpsEvaluation } from '../model';
 import { Credit, Format, Library, LibraryTitle, findTitle, liveCredits, nameKey, unverified } from './library';
 import {
   Board, Person, Task, addDays, allocated, checkAllocation, creativeOf, dayLoad, effectiveDue, handoffReady,
-  hours, isWeekend, isConfirmed, remaining,
+  hours, isWeekend, isConfirmed, remaining, assetsHold
 } from './model';
 
 export type Msg = [string, Record<string, string | number>?];
@@ -261,7 +261,7 @@ export const match = (r: MatchRequest): MatchResult => {
     end = r.horizon;
     conditions.push(['Manual simulation through {date}: this is not the task deadline.', { date: end }]);
   }
-  if (task.stage === 'creative' && !task.assetsReady) conditions.push(['Assets are not ready yet.']);
+  if (assetsHold(task)) conditions.push(['Assets are not ready yet.']);
   if (r.staleData) conditions.push(['Tracker data is missing or old, so free time may be overstated.']);
 
   const window = dates(start, end);
