@@ -1,6 +1,6 @@
 // Resource Planner screen: backlog on the left, one row per person, one column per day.
 // Members get a read-only list of their own confirmed bookings.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Hourglass, Lock, Pencil, Undo2 } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useLanguage, useT } from '../language';
@@ -12,7 +12,7 @@ import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
   TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
-  holidayOn, loggedMinutes,
+  holidayOn, loggedMinutes, applyWrites,
 } from './model';
 import { TrailerPanel } from './TrailerPanel';
 import { ExperiencePanel } from './Experience';
@@ -35,7 +35,7 @@ export type Run = (action: string, plan: (board: Board) => Write[], reason?: str
 type Open =
   | { kind: 'allocate'; taskId: string; memberId?: string; date?: string; bookingId?: string; role?: Booking['role']; plan?: Candidate['slots'] }
   | { kind: 'suggest'; taskId: string }
-  | { kind: 'task'; taskId?: string }
+  | { kind: 'task'; taskId?: string; memberId?: string; date?: string }
   | { kind: 'person'; memberId: string; monday?: string }
   | { kind: 'deliverable'; item?: Item; due?: string; copy?: boolean }
   | { kind: 'addWork'; memberId?: string; date?: string; itemId?: string }
@@ -49,6 +49,7 @@ const STAGE_COLOR: Record<string, string> = {
   revise: 'bg-purple-500/15 text-purple-800 dark:text-purple-200 border-purple-500',
   internal: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500',
 };
+const NAME_COL = 176, DAY_COL = 150; // board column widths in px
 const chip = 'text-[10px] font-bold rounded-full px-1.5 py-0.5 whitespace-nowrap';
 
 const btnIcon = 'w-3.5 h-3.5 flex-shrink-0';
@@ -147,7 +148,10 @@ export const MySchedule: React.FC<{ bookings: Booking[]; logs: TimeLog[]; email:
 
 type BoardProps = ReturnType<typeof useBoard> & { uid: string; email: string; titles: OpsContent[] };
 
-export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, email, titles }) => {
+export const PlannerBoard: React.FC<BoardProps> = ({ board: saved, latest, logs, uid, email, titles }) => {
+  // Bookings being saved are drawn at once; the server check in commit() takes a while.
+  const [saving, setSaving] = useState<Write[]>([]);
+  const board = saving.length ? applyWrites(saved, saving) : saved;
   const t = useT();
   const { language } = useLanguage();
   const week = useWeek();
@@ -170,6 +174,33 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const [quick, setQuick] = useState<QuickFilter>('');
   const [who, setWho] = useState<'' | 'available' | 'over' | 'mine'>('');
   const [showDue, setShowDue] = useState(true);
+  // The board starts one week before the week in view and grows as it is scrolled.
+  // shortcut: columns are never dropped; window them if long scrolling gets slow.
+  const [range, setRange] = useState(() => ({ from: addDays(week.monday, -7), count: 4 }));
+  const scroller = useRef<HTMLDivElement>(null);
+  const keep = useRef<number | null>(null); // distance from the right edge, held while weeks are added on the left
+  const jump = useRef(true); // scroll to the week in view after the next render
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const col = el.querySelector<HTMLElement>(`th[data-date="${week.monday}"]`);
+    if (jump.current && col) el.scrollLeft = col.offsetLeft - NAME_COL;
+    else if (keep.current !== null) el.scrollLeft = el.scrollWidth - keep.current;
+    jump.current = false; keep.current = null;
+  }, [range]);
+  useLayoutEffect(() => { jump.current = true; setRange(r => ({ ...r })); }, [tab]);
+  const goTo = (date: string) => { const monday = mondayOf(date); jump.current = true; week.show(monday); setRange({ from: addDays(monday, -7), count: 4 }); };
+  const onScroll = () => {
+    const el = scroller.current!;
+    if (jump.current || keep.current !== null) return;
+    const middle = el.scrollLeft + NAME_COL + DAY_COL * 2.5;
+    const col = [...el.querySelectorAll<HTMLElement>('th[data-date]')].filter(x => x.offsetLeft <= middle).pop();
+    if (col) week.show(col.dataset.date!);
+    if (el.scrollLeft < 300) {
+      keep.current = el.scrollWidth - el.scrollLeft;
+      setRange(r => ({ from: addDays(r.from, -7), count: r.count + 1 }));
+    } else if (el.scrollLeft + el.clientWidth > el.scrollWidth - 600) setRange(r => ({ ...r, count: r.count + 1 }));
+  };
   const spock = useSpockConfig();
   const [attendanceNote, setAttendanceNote] = useState<Awaited<ReturnType<typeof refreshAttendance>>>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -187,6 +218,14 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       setBusy(false);
     }
   };
+  // Closes the dialog without waiting. A plan that fails here keeps it open; one the server refuses is taken back and reported.
+  const saveNow: Run = async (action, plan, reason) => {
+    try { setSaving(plan(saved)); } catch (e) { setError(e instanceof PlanError ? e.message : friendlyError(e)); return false; }
+    void run(action, plan, reason).finally(() => setSaving([]));
+    return true;
+  };
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) errorBox.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const doUndo = async () => {
     const last = undo[undo.length - 1];
     if (!last) return;
@@ -207,7 +246,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const deliverables = listDeliverables(board).filter(i => !i.cancelled);
   const healthById = new Map(deliverables.map(i => [i.id, health(board, i, today, deliverables)]));
   // A weekend column also opens when something is due on it, so no deadline is hidden.
-  const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => weekend || !isWeekend(d) || deliverables.some(i => i.due === d));
+  const days = Array.from({ length: range.count * 7 }, (_, i) => addDays(range.from, i)).filter(d => weekend || !isWeekend(d) || deliverables.some(i => i.due === d));
+  const view = days.filter(d => d >= week.monday && d <= addDays(week.monday, 6)); // totals and filters follow the week in view
   const q = deaccent(filters.q.trim());
   const matches = (x: { title: string; label: string; stage: string }) =>
     (!q || deaccent(`${x.title} ${x.label}`).includes(q)) && (!filters.stage || x.stage === filters.stage);
@@ -216,8 +256,8 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
   const people = board.people.filter(p => {
     if (filters.person && p.id !== filters.person) return false;
     if (who === 'mine') return p.id === email;
-    if (who === 'over') return days.some(d => dayLoad(board, p, d).over > 0);
-    if (who === 'available') return days.some(d => d >= today && dayLoad(board, p, d).free > 0);
+    if (who === 'over') return view.some(d => dayLoad(board, p, d).over > 0);
+    if (who === 'available') return view.some(d => d >= today && dayLoad(board, p, d).free > 0);
     return true;
   });
   const shownDue = deliverables.filter(i => {
@@ -294,7 +334,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
             className={`px-3 py-1.5 text-sm font-bold border-b-2 ${tab === key ? 'border-brand text-gray-900' : 'border-transparent text-gray-500'}`}>{t(label)}</button>
         ))}
       </nav>
-      {error && <Banner tone="error">{t(error)}</Banner>}
+      {error && <div ref={errorBox}><Banner tone="error">{t(error)}</Banner></div>}
       {spock.error && <Banner tone="error">{t(spock.error)}</Banner>}
       {attendanceNote && <Banner>{t(attendanceNote.text, attendanceNote.values)}</Banner>}
       {tab === 'lab' && <ReadinessLab />}
@@ -309,8 +349,9 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <WeekNav week={week} />
+        <WeekNav week={{ ...week, move: n => goTo(addDays(week.monday, n * 7)), today: () => goTo(todayInVietnam()), show: goTo }} />
         <span className="flex-1" />
+        {saving.length > 0 && <span role="status" className="text-xs font-bold text-gray-500">{t('Saving…')}</span>}
         {attention.length > 0 && <span className="text-xs font-bold text-ember">{t('{count} need attention', { count: attention.length })}</span>}
         <QuickMenu quick={quick} onChange={setQuick} />
         <input type="search" aria-label={t('Search title')} placeholder={t('Search title')} value={filters.q} onChange={filter('q')} className={`${input} !w-40`} />
@@ -340,7 +381,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 
       {auto && <AutoAllocate board={board} library={history.loaded && !history.error && (library.titles.length || library.credits.length) ? library : null}
         libraryLoaded={history.loaded} picked={picked} setPicked={setPicked} stale={stale} conflicts={conflicts.length} busy={busy}
-        save={run} onGhosts={setGhosts} onShow={week.show} onClose={() => setAuto(false)} />}
+        save={run} onGhosts={setGhosts} onShow={goTo} onClose={() => setAuto(false)} />}
 
       {task && hidePanel && <button className={secondaryBtn} onClick={() => setHidePanel(false)}>{t('Experience for {name}', { name: `${task.title} ${task.label}` })}</button>}
       <div id="planner-board" className={`grid gap-4 items-start scroll-mt-4 ${auto ? '' : task && !hidePanel ? 'xl:grid-cols-[250px_minmax(0,1fr)_300px]' : 'xl:grid-cols-[250px_minmax(0,1fr)]'}`}>
@@ -377,12 +418,12 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
           )}
         </aside>
 
-        <div className={`${card} !p-0 overflow-auto max-h-[75vh] max-xl:order-last`}>
-          <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 190 + days.length * 130 }}>
+        <div ref={scroller} onScroll={onScroll} className={`${card} !p-0 overflow-auto max-h-[75vh] overscroll-x-contain max-xl:order-last`}>
+          <table className="table-fixed border-collapse text-xs" style={{ width: NAME_COL + days.length * DAY_COL }}>
             <thead className="sticky top-0 z-20 bg-page">
               <tr>
                 <th scope="col" className="sticky left-0 z-10 w-44 bg-page text-left p-2 border-b border-r">{t('Team')} · {people.length}</th>
-                {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}
+                {days.map(d => <th key={d} data-date={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}
                   {holidayOn(board, d) && <span className="block text-[11px]">{t('Holiday')}</span>}
                 </th>)}
               </tr>
@@ -418,9 +459,9 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
             </thead>
             <tbody>
               {people.map(p => {
-                const loads = days.map(d => dayLoad(board, p, d));
+                const loads = view.map(d => dayLoad(board, p, d));
                 const booked = loads.reduce((s, l) => s + l.booked, 0), cap = loads.reduce((s, l) => s + l.capacity, 0);
-                const unknown = days.filter((d, i) => loads[i].capacity > 0 && !isConfirmed(board.days.find(x => x.id === dayId(p.id, d)))).length;
+                const unknown = view.filter((d, i) => loads[i].capacity > 0 && !isConfirmed(board.days.find(x => x.id === dayId(p.id, d)))).length;
                 return (
                   <tr key={p.id}>
                     <th scope="row" className="sticky left-0 z-10 bg-page text-left align-top p-2 border-b border-r font-normal">
@@ -430,13 +471,14 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
                       <progress value={booked} max={cap || 1} aria-label={t('Booked hours for {name}', { name: p.name })} className="w-full h-1.5 accent-brand" />
                       <span className="block text-gray-500">{unknown ? t('{count} days unconfirmed', { count: unknown }) : t('{hours} unbooked', { hours: hours(Math.max(0, cap - booked)) })}</span>
                     </th>
-                    {days.map((date, i) => {
-                      const load = loads[i];
+                    {days.map(date => {
+                      const load = dayLoad(board, p, date);
                       const mine = shownBookings.filter(b => b.memberId === p.id && b.date === date);
                       const holiday = holidayOn(board, date);
                       return (
                         <td key={date} className={`align-top p-1.5 border-b border-r h-24 ${load.status === 'pto' || holiday ? PTO_STRIPES : ''}`}
-                          onDragOver={e => e.preventDefault()} onDrop={e => drop(e, p.id, date)}>
+                          onDragOver={e => e.preventDefault()} onDrop={e => drop(e, p.id, date)}
+                          onContextMenu={e => { e.preventDefault(); setOpen({ kind: 'task', memberId: p.id, date }); }}>
                           <button
                             disabled={!selected}
                             onClick={() => setOpen({ kind: 'allocate', taskId: selected, memberId: p.id, date })}
@@ -506,7 +548,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         <p className="text-xs text-gray-600">{t('No Due Date')}: {shownDue.filter(i => !i.due).map(i => <button key={i.id} className="font-semibold underline mr-2" onClick={() => pickDue(i)}>{itemName(i)}</button>)}</p>
       )}
       {sel ? <Detail email={email} board={board} item={sel} all={deliverables} h={healthById.get(sel.id)!} run={run} busy={busy} today={today}
-        inRange={days.includes(sel.due)} onShow={() => week.show(sel.due)} onClose={() => { setDueId(''); setSelected(''); }}
+        inRange={view.includes(sel.due)} onShow={() => goTo(sel.due)} onClose={() => { setDueId(''); setSelected(''); }}
         onEdit={() => setOpen({ kind: 'deliverable', item: sel })} onCopy={() => setOpen({ kind: 'deliverable', item: sel, copy: true })}
         onAdd={() => setOpen({ kind: 'addWork', itemId: sel.id })}
         onAllocate={(taskId, memberId, date) => setOpen({ kind: 'allocate', taskId, memberId, date })} />
@@ -514,7 +556,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
 
       </>}
 
-      {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} library={library} board={board} {...open} defaultDate={week.monday} run={run} busy={busy} error={error}
+      {open?.kind === 'allocate' && <AllocateDialog key={`${open.taskId}${open.bookingId}${open.date}${open.memberId}`} library={library} board={board} {...open} defaultDate={week.monday} run={saveNow} busy={busy} error={error}
         onClose={() => { setOpen(null); setSelected(''); setError(''); }} />}
       {open?.kind === 'suggest' && <SuggestDialog key={open.taskId} board={board} taskId={open.taskId} latest={latest} conflictIds={conflictIds}
         library={history.loaded && !history.error && (library.titles.length || library.credits.length) ? library : null} libraryLoaded={history.loaded} importedAt={history.last?.at}
@@ -522,13 +564,13 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
         onPreview={(c: Candidate) => setOpen({
           kind: 'allocate', taskId: open.taskId, memberId: c.person.id, date: c.slots[0].date, plan: c.slots, role: c.covered < c.need ? 'support' : 'primary',
         })} />}
-      {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} titles={titles} library={library} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
+      {open?.kind === 'task' && <TaskDialog board={board} task={board.tasks.find(x => x.id === open.taskId)} at={open.memberId && open.date ? { memberId: open.memberId, date: open.date } : undefined} titles={titles} library={library} run={open.date ? saveNow : run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'person' && <PersonDialog board={board} memberId={open.memberId} monday={open.monday ?? week.monday} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
       {open?.kind === 'deadlines' && <DeadlineImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }}
         onReview={() => { setOpen({ kind: 'review' }); setError(''); }} onSnapshot={() => { setOpen({ kind: 'snapshot' }); setError(''); }} />}
       {open?.kind === 'deliverable' && <DeliverableDialog board={board} all={deliverables} item={open.item} due={open.due} copy={open.copy} run={run} busy={busy} onClose={() => setOpen(null)} onSaved={setDueId} />}
       {open?.kind === 'addWork' && <AddWorkDialog board={board} all={deliverables} itemId={open.itemId} onClose={() => setOpen(null)}
-        onPick={taskId => setOpen({ kind: 'allocate', taskId, memberId: open.memberId, date: open.date })} onNewTask={() => setOpen({ kind: 'task' })} />}
+        onPick={taskId => setOpen({ kind: 'allocate', taskId, memberId: open.memberId, date: open.date })} onNewTask={() => setOpen({ kind: 'task', memberId: open.memberId, date: open.date })} />}
       {open?.kind === 'sync' && <LaunchSync board={board} run={run} busy={busy} onClose={() => setOpen(null)} />}
       {open?.kind === 'logs' && <LogSummary board={board} logs={logs} onClose={() => setOpen(null)} />}
       {open?.kind === 'snapshot' && <SnapshotImport board={board} run={run} busy={busy} error={error} onClose={() => { setOpen(null); setError(''); }} />}
