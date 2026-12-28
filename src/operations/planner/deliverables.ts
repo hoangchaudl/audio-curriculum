@@ -49,10 +49,14 @@ export const HEALTH: Record<HealthKey, { label: string; tone: string }> = {
 };
 export interface Health { key: HealthKey; missing: number; reasons: [string, Record<string, string | number>?][]; lines: Line[] }
 
-// Hours that count toward delivery: from today up to the deadline.
+// The date a task's hours must be in by: its own deadline (a Mix may follow "[F]"), else the deliverable's.
+export const dueOf = (item: Item, task: Task) => effectiveDue(task) || item.due;
+
+// Hours that count toward delivery: from today up to the task's deadline.
 export const linesOf = (board: Board, item: Item, today: string): Line[] => item.tasks.flatMap(task => {
   const mine = board.bookings.filter(b => b.taskId === task.id && !b.removal);
-  const counted = mine.filter(b => b.date >= today && (!item.due || b.date <= item.due));
+  const due = dueOf(item, task);
+  const counted = mine.filter(b => b.date >= today && (!due || b.date <= due));
   // Coming bookings must cover what is not already done; past ones count as done unless a Lead has set the hours still needed.
   const open = task.completedAt || task.etcMinutes != null ? needOf(task) : Math.max(0, task.estimatedMinutes - doneMinutes(board, task.id, today, task.actualMinutes ?? 0));
   const missing = Math.max(0, open - counted.reduce((s, b) => s + b.minutes, 0));
@@ -80,7 +84,8 @@ export const health = (board: Board, item: Item, today: string, all: Item[] = li
   if (!item.due) return done('unestimated', [['No Due Date']]);
   const ids = new Set(item.tasks.map(t => t.id)), mine = live(board, ids);
   const reasons: Health['reasons'] = [];
-  if (missing && mine.some(b => b.date > item.due)) reasons.push(['Hours are booked after the deadline']);
+  const dues = new Map(item.tasks.map(t => [t.id, dueOf(item, t)]));
+  if (missing && mine.some(b => b.date > dues.get(b.taskId)!)) reasons.push(['Hours are booked after the deadline']);
   const creative = mine.filter(b => b.stage === 'creative').map(b => b.date).sort().pop();
   const mix = mine.filter(b => b.stage === 'mix').map(b => b.date).sort()[0];
   if (creative && mix && creative > mix) reasons.push(['Mix is scheduled before the Creative work ends']);
@@ -89,9 +94,9 @@ export const health = (board: Board, item: Item, today: string, all: Item[] = li
     const starts = mine.map(b => b.date).sort()[0];
     if (ends && starts && ends > starts) reasons.push(['Scheduled before its prerequisite finishes']);
   }
-  const over = board.people.filter(p => mine.some(b => b.memberId === p.id && b.date >= today && b.date <= item.due && dayLoad(board, p, b.date).over > 0));
+  const over = board.people.filter(p => mine.some(b => b.memberId === p.id && b.date >= today && b.date <= dues.get(b.taskId)! && dayLoad(board, p, b.date).over > 0));
   if (over.length) reasons.push(['Over capacity: {names}', { names: over.map(p => p.name).join(', ') }]);
-  if (missing && !suggest(board, item, today)) reasons.push(['No free hours left before the deadline']);
+  if (missing && (lines.some(l => l.missing && dueOf(item, l.task) < today) || !suggest(board, item, today))) reasons.push(['No free hours left before the deadline']);
   if (reasons.length) return done('risk', reasons);
   return done(missing ? 'allocate' : 'ontrack');
 };
@@ -101,15 +106,15 @@ export interface Suggestion { taskId: string; memberId: string; date: string; mi
 // already works on the task first, then anyone set up for the stage. Unconfirmed days come last.
 export const suggest = (board: Board, item: Item, today: string): Suggestion | null => {
   if (!item.due || item.due < today) return null;
-  const line = linesOf(board, item, today).find(l => l.missing > 0);
+  const line = linesOf(board, item, today).find(l => l.missing > 0 && dueOf(item, l.task) >= today);
   if (!line) return null;
-  const { task } = line;
+  const { task } = line, due = dueOf(item, task);
   const already = new Set(board.bookings.filter(b => b.taskId === task.id && !b.removal).map(b => b.memberId));
   const people = board.people.filter(p => !p.excluded && p.eligibleStages.includes(task.stage))
     .sort((a, b) => Number(already.has(b.id)) - Number(already.has(a.id)) || Number(a.primaryStage !== task.stage) - Number(b.primaryStage !== task.stage));
   const room = task.estimatedMinutes - allocated(board, task.id);
   let fallback: Suggestion | null = null;
-  for (const p of people) for (let date = today; date <= item.due; date = addDays(date, 1)) {
+  for (const p of people) for (let date = today; date <= due; date = addDays(date, 1)) {
     if (isWeekend(date)) continue;
     const load = dayLoad(board, p, date);
     const minutes = Math.floor(Math.min(line.missing, load.free, room) / 15) * 15;

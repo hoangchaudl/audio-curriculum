@@ -46,6 +46,17 @@ describe('deliverables', () => {
     // A Lead's "Hours still needed" still wins over the assumption.
     expect(only({ ...b, tasks: [{ ...b.tasks[0], etcMinutes: 360 }] }).missing).toBe(120);
   });
+  it('judges each task by its own deadline, so a Mix due on [F] is not late at the review date', () => {
+    let b = board({ tasks: [task('d', 4), { ...task('d', 2, '', 'mix'), finalDue: '2027-01-12' }], deliverables: [doc('d', { due: '2027-01-05' })] });
+    b = book(b, b.tasks[0].id, 'an', '2026-12-30', 4);
+    // Still to book: the Mix has until the [F] date.
+    expect(only(b)).toMatchObject({ key: 'allocate', missing: 120 });
+    expect(only(book(b, b.tasks[1].id, 'lan', '2027-01-08', 2))).toMatchObject({ key: 'ontrack', missing: 0, reasons: [] });
+    expect(only(book(b, b.tasks[1].id, 'lan', '2027-01-13', 2))).toMatchObject({ key: 'risk', missing: 120 });
+    // A task whose own deadline has passed with hours missing is a risk, though the deliverable is not yet due.
+    const early = board({ tasks: [{ ...task('d', 4), trackerDue: '2026-12-24' }, task('d', 2, 'QC')], deliverables: [doc('d')] });
+    expect(only(early).key).toBe('risk');
+  });
   it('does not count hours after the deadline, and keeps bookings when the deadline moves', () => {
     let b = board({ tasks: [task('d', 4)], deliverables: [doc('d')] });
     b = book(b, b.tasks[0].id, 'an', '2026-12-30', 4);
