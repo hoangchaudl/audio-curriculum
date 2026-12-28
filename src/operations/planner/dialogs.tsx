@@ -218,8 +218,8 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
   // Warnings for the booking, shown before saving. An unfinished form is left to the browser's own checks.
   let check = { errors: [] as string[], soft: [] as string[], notes: [] as string[] };
   if (at && f.title.trim()) try { const x = booking(board); check = checkDays(x.board, [x.a]); } catch (e) { if (e instanceof PlanError) check.errors = [e.message]; }
-  // A task made on the calendar often has no due date yet: that warning alone needs no written reason.
-  const excused = (soft: string[]) => soft.every(x => x === 'The due date is unknown.');
+  // Work made on the calendar often has no due date or assets yet: those warnings alone need no written reason.
+  const excused = (soft: string[]) => soft.every(x => x === 'The due date is unknown.' || x === 'Assets are not ready yet.');
   const blocked = check.errors.length > 0 || (!excused(check.soft) && !reason.trim());
   const who = at && board.people.find(p => p.id === at.memberId)?.name;
   const save = async (e: React.FormEvent) => {
@@ -236,7 +236,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
       : at
         ? !blocked && await run('New Task', b => {
           const x = booking(b);
-          return [...x.writes, ...allocate(x.board, x.a, reason || (excused(checkDays(x.board, [x.a]).soft) ? 'Added on the calendar without a due date' : ''))];
+          return [...x.writes, ...allocate(x.board, x.a, reason || (excused(checkDays(x.board, [x.a]).soft) ? 'Added on the calendar before its due date or assets' : ''))];
         }, reason)
         : await run('New Task', newTasks);
     if (ok) onClose();

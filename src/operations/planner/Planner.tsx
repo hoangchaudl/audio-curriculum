@@ -12,7 +12,7 @@ import {
   BacklogGroup, Board, Booking, PlanError, STAGES, STAGE_LABEL, STATE_LABEL, Task, Write, addDays, backlogGroup,
   TimeLog, creativeOf, dayId, halfLabel, isConfirmed, dayLoad, deaccent, effectiveDue, handoffReady, hours, isWeekend, mixDemand, mondayOf, pendingChanges,
   putTask, remaining, taskWarnings, todayInVietnam, trackerQueue,
-  holidayOn, loggedMinutes, applyWrites,
+  holidayOn, loggedMinutes, applyWrites, isTrailer,
 } from './model';
 import { TrailerPanel } from './TrailerPanel';
 import { ExperiencePanel } from './Experience';
@@ -27,7 +27,7 @@ import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Avail
 import { ForecastTab } from './ForecastTab';
 import { ReadinessLab } from './ReadinessLab';
 import { AddWorkDialog, DeliverableDialog, Detail, HealthBadge, QuickFilter, QuickMenu, chipBtn, colorOf, dm, matchesQuick } from './DeliverableViews';
-import { Item, health, itemName, listDeliverables, relatedBookings, saveDeliverable, toDoc } from './deliverables';
+import { Item, closeDeliverable, health, itemName, listDeliverables, relatedBookings, saveDeliverable, toDoc } from './deliverables';
 import { LaunchSync } from './LaunchSync';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
@@ -439,15 +439,25 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board: saved, latest, logs,
                       <div className="max-h-56 overflow-y-auto">
                         {!showDue ? (due.length > 0 && <b>{due.length}</b>) : due.map(i => {
                           const h = healthById.get(i.id)!;
+                          // A trailer is delivered through its stages, in the detail panel.
+                          const canClose = !i.delivered && !isTrailer(board, i.id);
                           return (
-                            <button key={i.id} draggable onDragStart={drag(`due:${i.id}`)} aria-pressed={dueId === i.id} title={itemName(i)} onClick={() => pickDue(i)}
+                            <div key={i.id} className="relative">
+                            <button draggable onDragStart={drag(`due:${i.id}`)} aria-pressed={dueId === i.id} title={itemName(i)} onClick={() => pickDue(i)}
                               className={`${chipBtn} ${colorOf(i.titleId)} ${dueId === i.id ? 'ring-2 ring-brand' : sel && i.id !== sel.prerequisiteId ? 'opacity-40' : ''}`}>
-                              <span className="block font-bold text-gray-900 break-words">{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
+                              <span className={`block font-bold text-gray-900 break-words ${canClose ? 'pr-6' : ''}`}>{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
                               <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1">
                                 <HealthBadge k={h.key} />
                                 <span className="text-[11px] font-semibold text-gray-600">{[h.missing > 0 && h.key !== 'delivered' && t('{hours} missing', { hours: hours(h.missing) }), i.dueTime].filter(Boolean).join(' · ')}</span>
                               </span>
                             </button>
+                            {/* Beside the card, not inside it: a button cannot hold a button. */}
+                            {canClose && <button type="button" disabled={busy} title={t('Mark Delivered')} aria-label={`${t('Mark Delivered')}: ${itemName(i)}`}
+                              onClick={() => saveNow('Mark Delivered', b => closeDeliverable(b, listDeliverables(b).find(x => x.id === i.id)!, { delivered: today }, today))}
+                              className="absolute top-2 right-1 grid place-items-center w-6 h-6 rounded-full border border-gray-300 bg-surface text-gray-500 hover:bg-go hover:border-go hover:text-white disabled:opacity-50">
+                              <Check aria-hidden="true" className="w-3.5 h-3.5" />
+                            </button>}
+                            </div>
                           );
                         })}
                       </div>
