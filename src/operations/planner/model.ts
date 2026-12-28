@@ -494,6 +494,7 @@ const apply = <T extends { id: string }>(list: T[], writes: Write[], col: Col) =
 };
 export const applyWrites = (board: Board, writes: Write[]): Board => ({
   ...board, bookings: apply(board.bookings, writes, 'plannerBookings'), tasks: apply(board.tasks, writes, 'plannerTasks'),
+  deliverables: apply(board.deliverables ?? [], writes, 'plannerDeliverables'),
 });
 
 // Adds category, deadline and link to the writes, for every booking written or whose task facts change.
