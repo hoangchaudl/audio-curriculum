@@ -483,8 +483,10 @@ export const allocateDays = (board: Board, list: Allocation[], reason = ''): Wri
 export const unallocate = (board: Board, id: string): Write[] => {
   const b = booking(board, id);
   if (b.locked) throw new PlanError('This booking is locked. Unlock it first.');
-  return [b.state === 'draft' ? del(id) : put({ ...b, removal: 'draft' })];
+  return [release(b)];
 };
+// A draft just goes; anything others rely on waits in Review changes. A lock stays on it, so keeping it restores it as it was.
+export const release = (b: Booking): Write => (b.state === 'draft' ? del(b.id) : put({ ...b, removal: 'draft' }));
 
 export const setLocked = (board: Board, id: string, locked: boolean): Write[] => [put({ ...booking(board, id), locked })];
 export const keepBooking = (board: Board, id: string): Write[] => [put({ ...booking(board, id), removal: '' })];
