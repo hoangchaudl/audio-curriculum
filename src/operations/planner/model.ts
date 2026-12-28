@@ -341,7 +341,9 @@ export const mixDemand = (board: Board, from: string, to: string) => ({
 // ----- allocation -----
 export interface Allocation { bookingId?: string; taskId: string; memberId: string; date: string; minutes: number; role: 'primary' | 'support' }
 
-// errors block; soft issues need a written reason; notes only inform.
+// The one place a booking issue is classed, for every way of booking:
+// errors block; soft issues (exceptions to the schedule) need a written reason; notes only inform.
+// Planning ahead with no due date, assets or availability yet is normal, so those are notes.
 export const checkAllocation = (board: Board, a: Allocation) => {
   const errors: string[] = [], soft: string[] = [], notes: string[] = [];
   const task = board.tasks.find(t => t.id === a.taskId);
@@ -360,10 +362,10 @@ export const checkAllocation = (board: Board, a: Allocation) => {
   if (allocated(board, task.id, a.bookingId) + a.minutes > task.estimatedMinutes) errors.push('More than the task estimate.');
 
   const due = effectiveDue(task);
-  if (!due) { if (task.stage !== 'internal') soft.push('The due date is unknown.'); }
+  if (!due) { if (task.stage !== 'internal') notes.push('The due date is unknown.'); }
   else if (a.date > due) soft.push('After the due date.');
   else if (a.date === due && task.scope === 'production') soft.push('No day left for review before the due date.');
-  if (assetsHold(task)) soft.push('Assets are not ready yet.');
+  if (assetsHold(task)) notes.push('Assets are not ready yet.');
   if (task.kind === 'trailer' && task.stage === 'creative' && a.role === 'primary'
     && board.bookings.some(b => b.taskId === task.id && b.id !== a.bookingId && active(b) && b.role === 'primary' && b.memberId !== a.memberId))
     soft.push('This trailer already has another Audio Creative in charge.');
@@ -435,6 +437,25 @@ export const allocate = (board: Board, a: Allocation, reason = ''): Write[] => {
     source: 'hub', state: 'draft', removal: '', locked: false, visible: false, externalId: '',
   };
   return old && old.state !== 'draft' ? [put({ ...old, removal: 'draft' }), put(next)] : [put(next)];
+};
+
+// The days a booking repeated up to `to` lands on: the chosen day itself, then each later
+// weekday the person has working time on (PTO, studio holidays and meetings can leave none).
+export const bookingDays = (board: Board, person: Person, from: string, to: string) =>
+  [from, ...workdays(addDays(from, 1), to).filter(d => dayLoad(board, person, d).capacity > 0)];
+
+// Shares `total` minutes over days as evenly as their free time allows, in 15 minute steps,
+// earlier days taking the remainder. null = it does not all fit; the total is never cut.
+export const spread = (total: number, free: number[]): number[] | null => {
+  const room = free.map(f => f - (f % 15));
+  if (total % 15 || total > room.reduce((s, f) => s + f, 0)) return null;
+  const out = room.map(() => 0);
+  for (let left = total; left > 0; left -= 15) {
+    let next = -1;
+    out.forEach((m, i) => { if (m < room[i] && (next < 0 || m < out[next])) next = i; });
+    out[next] += 15;
+  }
+  return out;
 };
 
 // Several new days of one task, each checked on top of the ones before, so they are saved together or not at all.
