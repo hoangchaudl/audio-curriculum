@@ -8,7 +8,7 @@ import {
   Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
   allocated, allocateDays, approve, checkDays, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
   pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
-  isDate, studioClosed, studioDays, workdays, PlanError, applyWrites,
+  isDate, studioClosed, studioDays, workdays, PlanError, applyWrites, bookingDays, spread,
 } from './model';
 import {
   DEADLINE_FIELDS, Mapping, Snapshot, TRACKER_FIELDS, TRACKER_TEMPLATE, addAsSeparate, applyDeadlineChanges, applySnapshot,
@@ -101,6 +101,8 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
   const [later, setLater] = useState(() => (plan ?? []).slice(1).map(s => ({ date: s.date, hrs: String(s.minutes / 60) })));
   const [reason, setReason] = useState('');
   const [until, setUntil] = useState('');
+  const [mode, setMode] = useState<'perDay' | 'total'>('perDay');
+  const [total, setTotal] = useState(() => String((task ? remaining(board, task) : 0) / 60));
 
   const done = async (ok: Promise<boolean>) => { if (await ok) onClose(); };
   const title = old ? `${old.title} ${old.label}` : task ? `${task.title} ${task.label}` : '';
@@ -109,18 +111,35 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
   const a = { bookingId, taskId, memberId: who, date: when, minutes: Math.round(Number(hrs) * 60), role };
   // The other suggested days only stand while the person and first day are the suggested ones.
   const suggested = !!plan?.length && who === memberId && when === date;
-  // Several days at once: the same hours on each later working day up to `until`.
-  const repeat: typeof a[] = [];
-  const whoIs = board.people.find(p => p.id === who);
-  if (!old && !suggested && whoIs && until > when) for (let d = addDays(when, 1); d <= until && repeat.length < 30; d = addDays(d, 1)) {
-    if (!isWeekend(d) && dayLoad(board, whoIs, d).capacity > 0) repeat.push({ ...a, date: d });
-  }
-  const list = [a, ...repeat, ...(suggested ? later.filter(x => Number(x.hrs) > 0).map(x => ({ ...a, date: x.date, minutes: Math.round(Number(x.hrs) * 60) })) : [])];
-  const check = task ? checkDays(board, list) : { errors: [], soft: [], notes: [] };
   const person = board.people.find(p => p.id === who);
+  // Only a new booking can repeat or share out a total; editing changes one day.
+  const fresh = !old && !suggested;
+  const sharing = fresh && mode === 'total';
+  const end = fresh && isDate(until) && isDate(when) ? until : '';
+  const range = person && end > when ? bookingDays(board, person, when, end) : [when];
+  // 30 working days at most, and workdays() looks no further than 100 calendar days.
+  const rangeError = end && end < when ? 'The repeat-until date is before the first day.'
+    : end && (range.length > 30 || end > addDays(when, 99)) ? 'Choose a range of 30 working days or less.' : '';
+  // A refused range is not added up: it may have been cut short.
+  const days = rangeError ? [when] : range;
+  const asked = Math.round(Number(total) * 60);
+  const askedValid = asked > 0 && asked % 15 === 0;
+  const free = days.map(d => (person ? dayLoad(board, person, d, bookingId).free : 0));
+  const shares = sharing && askedValid && !rangeError ? spread(asked, free) : null;
+  const unfit = sharing && askedValid && !rangeError && !shares && days.length > 1;
+  // A total on a single day is just that day's hours, so the usual per day errors explain it.
+  const list = sharing
+    ? (shares ? days.map((d, i) => ({ ...a, date: d, minutes: shares[i] })).filter(x => x.minutes > 0) : [{ ...a, minutes: asked }])
+    : [...days.map(d => ({ ...a, date: d })), ...(suggested ? later.filter(x => Number(x.hrs) > 0).map(x => ({ ...a, date: x.date, minutes: Math.round(Number(x.hrs) * 60) })) : [])];
+  const check = task && !unfit && !rangeError ? checkDays(board, list) : { errors: [], soft: [], notes: [] };
   const moved = suggested && person ? plan!.map(s => ({ ...s, now: dayLoad(board, person, s.date).free })).filter(s => s.now - (s.now % 15) !== s.free) : [];
-  const toPlace = task ? Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId) - list.reduce((s, x) => s + x.minutes, 0)) : 0;
-  const blocked = !task || check.errors.length > 0 || (check.soft.length > 0 && !reason.trim());
+  // What is left to place before this booking; the one being edited does not count against itself.
+  const left = task ? Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId)) : 0;
+  const booking = sharing ? asked : list.reduce((s, x) => s + x.minutes, 0);
+  const over = booking - left;
+  // Says by how much, instead of the model's general estimate error.
+  const errors = check.errors.filter(x => !(over > 0 && x === 'More than the task estimate.'));
+  const blocked = !task || !!rangeError || unfit || check.errors.length > 0 || (check.soft.length > 0 && !reason.trim());
 
   return (
     <Dialog title={title} onClose={onClose} error={error}>
@@ -140,11 +159,19 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
                 {board.people.map(p => <option key={p.id} value={p.id}>{p.name}{p.eligibleStages.includes(task.stage) ? '' : ` (${t('not for this stage')})`}</option>)}
               </select>
             </Field>
+            {fresh && (
+              <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+                <legend className="text-xs font-bold text-gray-600 mb-1">{t('Allocation mode')}</legend>
+                {([['perDay', 'Hours per day'], ['total', 'Distribute total hours']] as const).map(([k, label]) => (
+                  <label key={k} className="flex items-center gap-1.5"><input type="radio" name="allocation-mode" className="accent-brand" checked={mode === k} onChange={() => setMode(k)} />{t(label)}</label>
+                ))}
+              </fieldset>
+            )}
             <Field label={t('Day')}><input type="date" required value={when} onChange={e => setWhen(e.target.value)} className={input} /></Field>
-            <Field label={t('Hours (15 minute steps) · {left} left to place', { left: hours(Math.max(0, task.estimatedMinutes - allocated(board, task.id, bookingId))) })}>
-              <input type="number" required min={0.25} step={0.25} value={hrs} onChange={e => setHrs(e.target.value)} className={input} />
+            <Field label={t(sharing ? 'Total hours (15 minute steps) · {left} left to place' : 'Hours per day (15 minute steps) · {left} left to place', { left: hours(left) })}>
+              <input type="number" required min={0.25} step={0.25} value={sharing ? total : hrs} onChange={e => (sharing ? setTotal : setHrs)(e.target.value)} className={input} />
             </Field>
-            {!old && !suggested && <Field label={t('Same hours every working day until (optional)')}><input type="date" min={when} value={until} onChange={e => setUntil(e.target.value)} className={input} /></Field>}
+            {fresh && <Field label={t('Repeat until (optional)')}><input type="date" min={when} value={until} onChange={e => setUntil(e.target.value)} className={input} /></Field>}
             <Field label={t('Role')}>
               <select value={role} onChange={e => setRole(e.target.value as Booking['role'])} className={input}>
                 <option value="primary">{t('Primary PIC')}</option><option value="support">{t('Support')}</option>
@@ -162,9 +189,39 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
                 ))}
               </fieldset>
             )}
-            {suggestedRole && toPlace > 0 && <p className="text-xs font-semibold text-gray-600">{t('{hours} will still be unplaced after saving.', { hours: hours(toPlace) })}</p>}
+            {end > when && !rangeError && booking > 0 && (
+              <div className="rounded-xl border p-2.5 text-xs space-y-1.5" role="status">
+                <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 font-semibold">
+                  {([
+                    sharing ? ['Total hours', hours(asked)] : ['Hours per day', hours(a.minutes)],
+                    ['Working days', t('{count} days', { count: days.length })],
+                    ['Total allocation', hours(booking)],
+                    ['Remaining estimate', hours(left)],
+                  ] as const).map(([k, v]) => <React.Fragment key={k}><dt className="text-gray-600">{t(k)}</dt><dd className="text-right">{v}</dd></React.Fragment>)}
+                </dl>
+                {!unfit && (
+                  <ul className="border-t pt-1.5 max-h-32 overflow-y-auto" aria-label={t('Daily breakdown')}>
+                    {days.map((d, i) => (
+                      <li key={d} className="flex justify-between gap-3">
+                        <span>{d.slice(8)}/{d.slice(5, 7)}/{d.slice(0, 4)}</span>
+                        <span className={!sharing && a.minutes > free[i] ? 'font-bold text-ember' : ''}>
+                          {hours(sharing ? shares?.[i] ?? 0 : a.minutes)} <span className="text-gray-500 font-normal">· {t('{hours} free', { hours: hours(free[i]) })}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div aria-live="polite" className="text-xs font-semibold space-y-1">
+              {over > 0 && <p className="text-ember">⚠ {t('Exceeds remaining estimate by {hours}.', { hours: hours(over) })}</p>}
+              {unfit && <p className="text-ember">⚠ {t('Only {free} free on these days, so {total} does not fit.', { free: hours(free.reduce((s, f) => s + f - (f % 15), 0)), total: hours(asked) })}</p>}
+              {sharing && !askedValid && <p className="text-ember">⚠ {t('Hours must be positive, in 15 minute steps.')}</p>}
+              {!blocked && over <= 0 && <p className="text-gray-600">{t('{hours} remaining after allocation.', { hours: hours(-over) })}</p>}
+            </div>
+            {rangeError && <Lines items={[rangeError]} tone="text-ember" />}
             {moved.map(s => <p key={s.date} className="text-xs font-semibold text-ember">⚠ {t('The schedule changed: free time on {date} was {before}, now {after}.', { date: s.date, before: hours(s.free), after: hours(s.now) })}</p>)}
-            <Lines items={check.errors} tone="text-ember" />
+            <Lines items={errors.filter(x => !(sharing && !askedValid && x === 'Hours must be positive, in 15 minute steps.'))} tone="text-ember" />
             <Lines items={check.soft} tone="text-ember" />
             <Lines items={check.notes} tone="text-gray-600" />
             {check.soft.length > 0 && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
@@ -218,9 +275,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
   // Warnings for the booking, shown before saving. An unfinished form is left to the browser's own checks.
   let check = { errors: [] as string[], soft: [] as string[], notes: [] as string[] };
   if (at && f.title.trim()) try { const x = booking(board); check = checkDays(x.board, [x.a]); } catch (e) { if (e instanceof PlanError) check.errors = [e.message]; }
-  // Work made on the calendar often has no due date or assets yet: those warnings alone need no written reason.
-  const excused = (soft: string[]) => soft.every(x => x === 'The due date is unknown.' || x === 'Assets are not ready yet.');
-  const blocked = check.errors.length > 0 || (!excused(check.soft) && !reason.trim());
+  const blocked = check.errors.length > 0 || (check.soft.length > 0 && !reason.trim());
   const who = at && board.people.find(p => p.id === at.memberId)?.name;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,7 +291,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
       : at
         ? !blocked && await run('New Task', b => {
           const x = booking(b);
-          return [...x.writes, ...allocate(x.board, x.a, reason || (excused(checkDays(x.board, [x.a]).soft) ? 'Added on the calendar before its due date or assets' : ''))];
+          return [...x.writes, ...allocate(x.board, x.a, reason)];
         }, reason)
         : await run('New Task', newTasks);
     if (ok) onClose();
@@ -285,7 +340,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?:
           <Lines items={check.errors} tone="text-ember" />
           <Lines items={check.soft} tone="text-ember" />
           <Lines items={check.notes} tone="text-gray-600" />
-          {!excused(check.soft) && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
+          {check.soft.length > 0 && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
         </>}
         <div className="flex gap-2">
           <button type="submit" disabled={busy || blocked} className={`${primaryBtn} disabled:opacity-50`}>{t(busy ? 'Saving…' : at ? 'Save draft' : 'Save')}</button>
