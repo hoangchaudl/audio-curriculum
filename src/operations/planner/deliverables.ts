@@ -2,7 +2,7 @@
 // A deliverable is every task sharing a deliverableId, plus an optional plannerDeliverables
 // document for the milestone facts. Scheduled hours never count as completed work.
 import {
-  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, doneMinutes, edited, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, slug, withFinalDue,
+  Board, Booking, Deliverable, Kind, PlanError, Task, Write, addDays, allocated, checkAllocation, dayLoad, doneMinutes, edited, deliveryBlock, effectiveDue, isTrailer, isWeekend, newId, putTask, release, slug, withFinalDue,
 } from './model.js';
 
 export interface Item extends Deliverable { tasks: Task[]; stored: boolean }
@@ -184,7 +184,8 @@ export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = []
   return writes;
 };
 
-// Delivered and cancelled work leaves the backlog; bookings stay as history.
+// Delivered and cancelled work leaves the backlog. Hours not needed any more are released, locked ones too:
+// from today when cancelled, from tomorrow when delivered (today's may be what delivered it). The past stays.
 export const closeDeliverable = (board: Board, item: Item, patch: Partial<Deliverable>, today: string): Write[] => {
   const next = { ...doc(item), ...patch };
   const closed = !!next.delivered || next.cancelled;
@@ -192,7 +193,10 @@ export const closeDeliverable = (board: Board, item: Item, patch: Partial<Delive
   if (blocked) throw new PlanError(blocked);
   // A trailer's tasks are completed by its process steps, so sending or reopening leaves them alone.
   const keepTasks = isTrailer(board, item.id) && next.cancelled === item.cancelled;
+  const from = next.cancelled && !item.cancelled ? today : next.delivered && !item.delivered ? addDays(today, 1) : '';
+  const ids = new Set(item.tasks.map(t => t.id));
   return [
+    ...(from ? live(board, ids).filter(b => b.date >= from).map(release) : []),
     { col: 'plannerDeliverables', id: item.id, data: next },
     ...(keepTasks ? [] : board.tasks).filter(t => t.deliverableId === item.id && t.stage !== 'internal' && !!t.completedAt !== closed)
       .map(t => putTask({ ...t, completedAt: closed ? today : '' })),

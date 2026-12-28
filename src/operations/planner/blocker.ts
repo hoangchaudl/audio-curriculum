@@ -43,15 +43,8 @@ export const clearBlocker = (board: Board, id: string, seen: string): Write[] =>
   return [{ col: 'plannerDeliverables', id, data: { ...doc, blocker: '' } }];
 };
 
-// Cancelling frees the hours from today on, through the usual removal steps. Past work and locked bookings stay.
-export const cancelDeliverable = (board: Board, id: string, today: string): Write[] => {
-  const item = find(board, id);
-  const ids = new Set(item.tasks.map(t => t.id));
-  return [
-    ...closeDeliverable(board, item, { cancelled: true }, today),
-    ...board.bookings.filter(b => ids.has(b.taskId) && !b.removal && !b.locked && b.date >= today).flatMap(b => unallocate(board, b.id)),
-  ];
-};
+export const cancelDeliverable = (board: Board, id: string, today: string): Write[] =>
+  closeDeliverable(board, find(board, id), { cancelled: true }, today);
 
 export type OptionKind = 'swap' | 'reassign' | 'internal' | 'move';
 export interface Change { bookingId?: string; taskId: string; memberId: string; date: string; minutes: number; role: Booking['role'] }

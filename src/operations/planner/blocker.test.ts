@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { affected, applyOption, cancelDeliverable, clearBlocker, options, reportBlocker, stuck } from './blocker';
-import { listDeliverables } from './deliverables';
+import { closeDeliverable, listDeliverables } from './deliverables';
 import { Block, Board, Booking, Deliverable, Write, applyWrites, makeTask, planningPeople } from './model';
 
 const TODAY = '2026-12-28'; // Monday
@@ -72,9 +72,17 @@ describe('blockers', () => {
     });
     expect(stuck(b, listDeliverables(b).find(i => i.id === 'a')!).what).toEqual(['framelock']);
   });
-  it('cancel releases future hours only', () => {
-    const b = board({ bookings: [booking('past', 'a', '2026-12-21'), booking('v', 'a', TODAY), booking('d', 'a', '2026-12-30', { state: 'draft' })] });
+  it('cancel releases hours from today, locked Tracker ones too, and keeps the past', () => {
+    const b = board({ bookings: [booking('past', 'a', '2026-12-21'), booking('v', 'a', TODAY, { locked: true }),
+      booking('d', 'a', '2026-12-30', { state: 'draft' }), booking('other', 'b', TODAY)] });
     const after = save(b, cancelDeliverable(b, 'a', TODAY));
-    expect(after.bookings.map(x => [x.id, x.removal])).toEqual([['past', ''], ['v', 'draft']]);
+    expect(after.bookings.map(x => [x.id, x.removal, x.locked])).toEqual([['past', '', false], ['v', 'draft', true], ['other', '', false]]);
+  });
+  it('delivering early releases the days after today, once', () => {
+    const b = board({ bookings: [booking('v', 'a', TODAY), booking('next', 'a', '2026-12-29'), booking('d', 'a', '2026-12-30', { state: 'draft' })] });
+    const send = (x: Board) => closeDeliverable(x, listDeliverables(x).find(i => i.id === 'a')!, { delivered: TODAY }, TODAY);
+    const after = save(b, send(b));
+    expect(after.bookings.map(x => [x.id, x.removal])).toEqual([['v', ''], ['next', 'draft']]);
+    expect(send(after).filter(w => w.col === 'plannerBookings')).toEqual([]);
   });
 });
