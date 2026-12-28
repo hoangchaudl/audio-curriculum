@@ -8,7 +8,7 @@ import {
   Board, Booking, Day, KINDS, KIND_LABEL, Kind, NewTask, STAGES, STAGE_LABEL, STATE_LABEL, Stage, addDays, addTasks, allocate,
   allocated, allocateDays, approve, checkDays, dayId, dayLoad, deliverableIdOf, formatChanges, hours, isWeekend, keepBooking, markEntered,
   pendingChanges, putTask, remaining, setLocked, slug, todayInVietnam, trackerQueue, unallocate,
-  isDate, studioClosed, studioDays, workdays,
+  isDate, studioClosed, studioDays, workdays, PlanError, applyWrites,
 } from './model';
 import {
   DEADLINE_FIELDS, Mapping, Snapshot, TRACKER_FIELDS, TRACKER_TEMPLATE, addAsSeparate, applyDeadlineChanges, applySnapshot,
@@ -188,7 +188,8 @@ export const AllocateDialog: React.FC<Common & Prefill & { taskId: string; membe
   );
 };
 
-export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titles: OpsContent[]; library: Library }> = ({ board, run, busy, error, onClose, task, titles, library }) => {
+// With `at`, the new task is also booked on that person and day, in the same save.
+export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; at?: { memberId: string; date: string }; titles: OpsContent[]; library: Library }> = ({ board, run, busy, error, onClose, task, at, titles, library }) => {
   const t = useT();
   const [f, setF] = useState({
     title: task?.title ?? '', kind: (task?.kind ?? 'trailer') as Kind, label: task?.label ?? '', stage: (task?.stage ?? 'creative') as Stage,
@@ -197,6 +198,30 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
   });
   const set = (p: Partial<typeof f>) => setF(x => ({ ...x, ...p }));
   const overridden = !!task?.sheetDue && f.due !== task.sheetDue;
+  const [reason, setReason] = useState('');
+  const newTasks = (b: Board) => {
+    // A library title brings its stable id, canonical name and genres with it.
+    const known = findTitle(library.titles, { title: f.title });
+    const n: NewTask = {
+      title: known?.name ?? f.title, titleId: known?.id, genreTags: known?.genreTags, kind: f.kind, label: f.label, stage: f.stage,
+      estimatedMinutes: Math.round(Number(f.hours) * 60), due: f.due, scope: f.stage === 'internal' ? 'internal' : f.scope,
+    };
+    return addTasks(b, [n], f.stage === 'creative' && f.mix ? Math.round(Number(f.mixHours) * 60) : 0);
+  };
+  const booking = (b: Board) => {
+    const writes = newTasks(b);
+    const made = writes.find(w => (w.data as Board['tasks'][number]).stage === f.stage);
+    if (!made) throw new PlanError('These tasks already exist.');
+    const a = { taskId: made.id, memberId: at!.memberId, date: at!.date, minutes: Math.round(Number(f.hours) * 60), role: 'primary' as const };
+    return { writes, a, board: applyWrites(b, writes) };
+  };
+  // Warnings for the booking, shown before saving. An unfinished form is left to the browser's own checks.
+  let check = { errors: [] as string[], soft: [] as string[], notes: [] as string[] };
+  if (at && f.title.trim()) try { const x = booking(board); check = checkDays(x.board, [x.a]); } catch (e) { if (e instanceof PlanError) check.errors = [e.message]; }
+  // A task made on the calendar often has no due date yet: that warning alone needs no written reason.
+  const excused = (soft: string[]) => soft.every(x => x === 'The due date is unknown.');
+  const blocked = check.errors.length > 0 || (!excused(check.soft) && !reason.trim());
+  const who = at && board.people.find(p => p.id === at.memberId)?.name;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (overridden && !f.dueReason.trim()) return;
@@ -208,15 +233,12 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
         ...(f.category.trim() || task.category !== undefined ? { category: f.category.trim() } : {}),
         etcMinutes: f.etc === '' ? null : Math.round(Number(f.etc) * 4) * 15,
       })], f.dueReason)
-      : await run('New Task', b => {
-        // A library title brings its stable id, canonical name and genres with it.
-        const known = findTitle(library.titles, { title: f.title });
-        const n: NewTask = {
-          title: known?.name ?? f.title, titleId: known?.id, genreTags: known?.genreTags, kind: f.kind, label: f.label, stage: f.stage, estimatedMinutes: minutes,
-          due: f.due, scope: f.stage === 'internal' ? 'internal' : f.scope,
-        };
-        return addTasks(b, [n], f.stage === 'creative' && f.mix ? Math.round(Number(f.mixHours) * 60) : 0);
-      });
+      : at
+        ? !blocked && await run('New Task', b => {
+          const x = booking(b);
+          return [...x.writes, ...allocate(x.board, x.a, reason || (excused(checkDays(x.board, [x.a]).soft) ? 'Added on the calendar without a due date' : ''))];
+        }, reason)
+        : await run('New Task', newTasks);
     if (ok) onClose();
   };
   const remove = async () => {
@@ -225,7 +247,7 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
   };
   const mixExists = board.tasks.some(x => x.stage === 'mix' && x.deliverableId === deliverableIdOf(slug(f.title), f.kind, f.label));
   return (
-    <Dialog title={task ? `${task.title} ${task.label}` : t('New Task')} onClose={onClose} error={error}>
+    <Dialog title={task ? `${task.title} ${task.label}` : at ? `${t('New Task')} · ${who} · ${at.date.slice(8)}/${at.date.slice(5, 7)}` : t('New Task')} onClose={onClose} error={error}>
       <form onSubmit={save} className="space-y-3">
         {task && task.stage !== 'internal' && <Field label={t('Task category')}><input maxLength={40} placeholder={t('Dialogue, SFX, QC…')} value={f.category} onChange={e => set({ category: e.target.value })} className={input} /></Field>}
         {!task && <>
@@ -259,8 +281,14 @@ export const TaskDialog: React.FC<Common & { task?: Board['tasks'][number]; titl
           <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t('Also create the Mix/Master task')}</label>
           {f.mix && <Field label={t('Mix/Master estimate (hours)')}><input type="number" min={0.25} step={0.25} value={f.mixHours} onChange={e => set({ mixHours: e.target.value })} className={input} /></Field>}
         </>}
+        {at && <>
+          <Lines items={check.errors} tone="text-ember" />
+          <Lines items={check.soft} tone="text-ember" />
+          <Lines items={check.notes} tone="text-gray-600" />
+          {!excused(check.soft) && <Field label={t('Reason for the exception')}><input value={reason} onChange={e => setReason(e.target.value)} maxLength={500} className={input} /></Field>}
+        </>}
         <div className="flex gap-2">
-          <button type="submit" disabled={busy} className={primaryBtn}>{t(busy ? 'Saving…' : 'Save')}</button>
+          <button type="submit" disabled={busy || blocked} className={`${primaryBtn} disabled:opacity-50`}>{t(busy ? 'Saving…' : at ? 'Save draft' : 'Save')}</button>
           {task && allocated(board, task.id) === 0 && !board.bookings.some(b => b.taskId === task.id) && <button type="button" onClick={remove} className={`${secondaryBtn} !text-ember`}>{t('Delete')}</button>}
         </div>
       </form>

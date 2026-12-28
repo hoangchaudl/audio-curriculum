@@ -72,6 +72,7 @@ export const AddWorkDialog: React.FC<{
   const t = useT();
   return (
     <Dialog title={t('Add Work')} onClose={onClose} error="">
+      <button className={primaryBtn} onClick={onNewTask}>＋ {t('New Task')}</button>
       <ul className="space-y-1 max-h-72 overflow-auto">
         {board.tasks.filter(x => !x.completedAt && remaining(board, x) > 0 && (!itemId || x.deliverableId === itemId)).map(x => {
           const item = all.find(i => i.tasks.some(y => y.id === x.id));
@@ -83,7 +84,6 @@ export const AddWorkDialog: React.FC<{
         })}
       </ul>
       <p className="text-xs text-gray-600">{t('Meetings, admin and other work without a deadline: create an internal task.')}</p>
-      <button className={secondaryBtn} onClick={onNewTask}>{t('New Task')}</button>
     </Dialog>
   );
 };
