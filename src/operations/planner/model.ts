@@ -227,6 +227,10 @@ export const halfLabel = (day: Day | undefined, what: 'pto' | 'wfh') => {
 export const allocated = (board: Board, taskId: string, ignore?: string) =>
   board.bookings.filter(b => b.taskId === taskId && active(b) && b.id !== ignore).reduce((s, b) => s + b.minutes, 0);
 export const remaining = (board: Board, task: Task) => Math.max(0, task.estimatedMinutes - allocated(board, task.id));
+// A booking whose day has passed counts as worked, logged or not: members report on the Tracker, not here.
+// shortcut: the larger of logs and past bookings, so a part-logged task trusts the bookings; match them by bookingId if that hides work.
+export const doneMinutes = (board: Board, taskId: string, today: string, logged: number) =>
+  Math.max(logged, board.bookings.filter(b => b.taskId === taskId && !b.removal && b.date < today).reduce((s, b) => s + b.minutes, 0));
 export const effectiveDue = (task: Task) => task.trackerDue || (task.dueReason ? task.due : task.finalDue || task.due);
 
 export const dueSource = (task: Task) =>
