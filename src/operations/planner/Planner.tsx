@@ -26,7 +26,8 @@ import { LogDialog, LogSummary } from './TimeLogs';
 import { SpockSync, TeamToday, refreshAttendance, useSpockConfig } from './Availability';
 import { ForecastTab } from './ForecastTab';
 import { ReadinessLab } from './ReadinessLab';
-import { TimelineTab } from './TimelineTab';
+import { HealthBadge, TimelineTab, chipBtn, colorOf } from './TimelineTab';
+import { health, itemName, listDeliverables } from './deliverables';
 
 export type Run = (action: string, plan: (board: Board) => Write[], reason?: string) => Promise<boolean>;
 
@@ -194,7 +195,9 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
     setAuto(true);
   };
 
-  const days = Array.from({ length: weekend ? 7 : 5 }, (_, i) => addDays(week.monday, i));
+  const deliverables = listDeliverables(board).filter(i => !i.cancelled);
+  // A weekend column also opens when something is due on it, so no deadline is hidden.
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week.monday, i)).filter(d => weekend || !isWeekend(d) || deliverables.some(i => i.due === d));
   const q = deaccent(filters.q.trim());
   const matches = (x: { title: string; label: string; stage: string }) =>
     (!q || deaccent(`${x.title} ${x.label}`).includes(q)) && (!filters.stage || x.stage === filters.stage);
@@ -327,14 +330,35 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board, latest, logs, uid, e
           )}
         </aside>
 
-        <div className={`${card} !p-0 overflow-x-auto max-xl:order-last`}>
+        <div className={`${card} !p-0 overflow-auto max-h-[75vh] max-xl:order-last`}>
           <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: 190 + days.length * 130 }}>
-            <thead>
+            <thead className="sticky top-0 z-20 bg-page">
               <tr>
                 <th scope="col" className="sticky left-0 z-10 w-44 bg-page text-left p-2 border-b border-r">{t('Team')} · {people.length}</th>
                 {days.map(d => <th key={d} scope="col" className={`p-2 border-b border-r text-left ${d === todayInVietnam() ? 'text-brand' : ''}`}>{new Date(`${d}T00:00:00`).toLocaleDateString(language, { weekday: 'short' })} {shortDay(d)}
                   {holidayOn(board, d) && <span className="block text-[11px]">{t('Holiday')}</span>}
                 </th>)}
+              </tr>
+              <tr>
+                <th scope="row" className="sticky left-0 z-10 bg-page text-left align-top p-2 border-b-2 border-r">{t('Deliverables')}<span className="block font-normal text-gray-500">{t('By due date')}</span></th>
+                {days.map(d => (
+                  <td key={d} className="align-top p-1.5 border-b-2 border-r">
+                    <div className="max-h-40 overflow-y-auto">
+                      {deliverables.filter(i => i.due === d && (!q || deaccent(itemName(i)).includes(q))).map(i => {
+                        // Clicking a deadline picks its first unbooked task, ready to be placed on a day below.
+                        const next = i.tasks.find(x => !x.completedAt && remaining(board, x) > 0);
+                        const on = i.tasks.some(x => x.id === selected);
+                        return (
+                          <button key={i.id} disabled={!next} aria-pressed={on} title={itemName(i)} onClick={() => setSelected(on ? '' : next!.id)}
+                            className={`${chipBtn} ${colorOf(i.titleId)} ${on ? 'ring-2 ring-brand' : ''}`}>
+                            <span className="block font-bold text-gray-900 break-words">{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
+                            <HealthBadge k={health(board, i, todayInVietnam(), deliverables).key} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </td>
+                ))}
               </tr>
             </thead>
             <tbody>

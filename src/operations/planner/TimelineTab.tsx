@@ -19,14 +19,14 @@ const COLORS = [
   'border-l-blue-500 bg-blue-500/12', 'border-l-emerald-500 bg-emerald-500/12', 'border-l-purple-500 bg-purple-500/12',
   'border-l-orange-500 bg-orange-500/12', 'border-l-pink-500 bg-pink-500/12', 'border-l-cyan-500 bg-cyan-500/12',
 ];
-const colorOf = (titleId: string) => COLORS[[...titleId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % COLORS.length];
+export const colorOf = (titleId: string) => COLORS[[...titleId].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % COLORS.length];
 const dm = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
 const DAY = 172, WEEKEND = 72, WEEK = DAY * 5 + WEEKEND * 2; // column widths in px
-const chipBtn = 'block w-full text-left rounded-md border-l-[3px] px-2 py-1 mt-1 text-xs';
+export const chipBtn = 'block w-full text-left rounded-md border-l-[3px] px-2 py-1 mt-1 text-xs';
 const link = 'font-semibold underline';
 
 const HEALTH_ICON = { ontrack: Check, allocate: Clock, risk: AlertTriangle, overdue: AlertCircle, blocked: Lock, delivered: CheckCheck, unestimated: HelpCircle };
-const HealthBadge: React.FC<{ k: HealthKey }> = ({ k }) => {
+export const HealthBadge: React.FC<{ k: HealthKey }> = ({ k }) => {
   const t = useT(), Icon = HEALTH_ICON[k];
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${HEALTH[k].tone}`}><Icon aria-hidden="true" className="w-3 h-3 shrink-0" />{t(HEALTH[k].label)}</span>;
 };
