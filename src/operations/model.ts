@@ -560,7 +560,7 @@ export const buildFilename = (pattern: string, values: Record<string, string>): 
   return safeFilenamePart(result, 240) ? result : null;
 };
 
-// AU file naming (specs "Yêu cầu đối với tệp AU" + "Animator Naming & Folder convention"):
+// AU file naming ([Audio] Naming & Folder Structure v5, part I.A):
 // <Product>_<Story>[_<Lang>]_AU[_MIX]_v<N>[_<Note>]_<Signature>
 // Product = Type(Ep|Sn|Dm) [Kind A-Z] Order, Extra only after Ep (-Ex[Kind]Order), optional Variant (-a). Sn needs a Kind.
 const PRODUCT = /^(?:Ep[A-Z]{0,2}[1-9]\d*(?:-Ex[A-Z]{0,2}[1-9]\d*)?|Sn[A-Z]{1,2}[1-9]\d*|Dm[A-Z]{0,2}[1-9]\d*)(?:-[a-z]{1,2})?$/;
@@ -569,7 +569,7 @@ export interface ProductParts { type: ProductType; episode: string; kind: string
 export const productOf = (p: ProductParts) =>
   (p.type === 'Ex' ? `Ep${p.episode}-Ex` : p.type) + p.kind + p.order + (p.variant ? `-${p.variant}` : '');
 export const STEMS = ['DX', 'MX', 'FX', 'ME'] as const; // dialogue, music, effects, music + effects (M&E)
-// With stem set: <Product>_<Title>[_lang]_<Stem>_<signature>, no AU, MIX or version (stems ship once the episode is final).
+// With stem set: <Product>_<Title>[_lang]_<Stem>_STEM, no AU, MIX, version or signature.
 export interface AuInput { product: string; story: string; lang: string; mix: boolean; version: string; note: string; signature: string; stem?: string }
 export const auSignature = (email: string) => email.split('@')[0].toLowerCase().replace(/\./g, '-');
 export function buildAuFilename(i: AuInput): { name: string | null; errors: string[] } {
@@ -580,8 +580,8 @@ export function buildAuFilename(i: AuInput): { name: string | null; errors: stri
   if (i.stem && !(STEMS as readonly string[]).includes(i.stem)) errors.push('Stem must be DX, MX, FX or ME.');
   if (!i.stem && !/^[1-9]\d*$/.test(i.version)) errors.push('Version is a whole number without leading zeros, for example 6.');
   if (!i.stem && i.note && (!/^[A-Za-z0-9-]{1,20}$/.test(i.note) || /^(v\d+|p\d+(-\d+)?|final|new)$/i.test(i.note))) errors.push('Note: Latin letters, digits and - only, up to 20 characters, and not like a version (v2), a range (p12) or final/new.');
-  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(sig)) errors.push('Signature is lowercase letters and digits, joined by - (for example nguyen-van-a).');
+  if (!i.stem && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(sig)) errors.push('Signature is lowercase letters and digits, joined by - (for example nguyen-van-a).');
   if (errors.length) return { name: null, errors };
-  if (i.stem) return { name: [i.product, i.story, i.lang, i.stem, sig].filter(Boolean).join('_'), errors };
+  if (i.stem) return { name: [i.product, i.story, i.lang, i.stem, 'STEM'].filter(Boolean).join('_'), errors };
   return { name: [i.product, i.story, i.lang, 'AU', i.mix ? 'MIX' : '', `v${i.version}`, i.note, sig].filter(Boolean).join('_'), errors };
 }

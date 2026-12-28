@@ -32,13 +32,12 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
   const { name, errors } = buildAuFilename({ ...f, product, story: title?.code ?? '', signature });
   return <div className="space-y-5">
     <header><h1 className="font-bold text-2xl text-gray-900 tracking-tight">{t("Naming Builder")}</h1>
-      <p className="text-sm text-gray-600">{t("Build an AU file name for the Premiere StoryCo Exporter.")}</p></header>
+      <p className="text-sm text-gray-600">{t("Build an AU file name to paste when exporting from Pro Tools.")}</p></header>
     {!title && !catalog && live.loading ? <p role="status" className="text-sm text-gray-600">{t("Loading…")}</p> : !title ? <Banner>{t("No titles loaded from the Title Catalog. Check that you are signed in and the catalog URL is set.")}{!catalog && live.problem && <span className="block font-mono text-xs mt-1">{live.problem}</span>}</Banner> : <section className={`${card} space-y-4`}>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 font-mono text-sm" aria-label={t("File name pattern")}>
         {([
           [t("Product"), p.order ? product : '', false], [t("Title"), title.code, false], [t("Language"), f.lang, true],
-          ...(stem ? [[t("Stem"), stem, false]] : [['AU', 'AU', false], ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true]]),
-          [t("Signature"), signature, false],
+          ...(stem ? [[t("Stem"), stem, false], ['STEM', 'STEM', false]] : [['AU', 'AU', false], ['MIX', f.mix ? 'MIX' : '', true], [t("Version"), f.version && `v${f.version}`, false], [t("Note"), f.note, true], [t("Signature"), signature, false]]),
         ] as [string, string, boolean][]).map(([label, value, optional], i) => <React.Fragment key={i}>
           {i > 0 && <span className="text-gray-300">_</span>}
           <span className={`rounded-md border px-2 py-1 ${value ? 'border-transparent bg-brand/10 font-bold text-gray-900' : optional ? 'border-dashed border-gray-300 text-gray-400' : 'border-transparent bg-gray-100 text-gray-500'}`}
@@ -57,13 +56,13 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
           <label className={lbl}>{t("Variant")}<select className={`${input} mt-1`} value={p.variant} onChange={e => setProd({ variant: e.target.value })}>
             <option value="">—</option>{LOWER.map(c => <option key={c}>{c}</option>)}</select></label>
         </div>
-        <p className="text-sm text-gray-600">{t("Product")}: <span className="font-mono">{product}</span></p>
+        <p className="text-sm text-gray-600">{t("Product")}: <span className="font-mono">{product}</span> · {t("Must match everything before _FL in the Framelock name.")}</p>
       </div>
       <div className="space-y-2">
         <div className="text-sm font-bold text-gray-700">{t("File")}</div>
         <div className="flex flex-wrap gap-2" role="group">{['', ...STEMS].map(v => <button key={v} type="button" aria-pressed={stem === v}
           className={stem === v ? primaryBtn : secondaryBtn} onClick={() => set({ stem: v })}>{v ? `${t("Stem")} ${v}` : t("AU file")}</button>)}</div>
-        {stem && <p className="text-sm text-gray-600">{t("Stems are exported once the episode is final: no AU, MIX or version. Re-exporting overwrites the same name.")}</p>}
+        {stem && <p className="text-sm text-gray-600">{t("Export stems from the final AU_MIX: no AU, MIX, version or signature. Re-exporting overwrites the same name.")}</p>}
       </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <label className={lbl}>{t("Title")}<select className={`${input} mt-1`} value={title.code} onChange={e => { setCode(e.target.value); set({ lang: '' }); }}>
@@ -75,7 +74,8 @@ export const NamingBuilder: React.FC<{ email: string; catalog?: CatalogTitle[] }
           <label className={lbl}>{t("Note (optional)")}<input className={`${input} mt-1`} maxLength={20} placeholder="skyfix" value={f.note} onChange={e => set({ note: e.target.value.trim() })} /></label>
         </>}
       </div>
-      <p className="text-sm text-gray-600">{t("Signature")}: <span className="font-mono">{signature}</span></p>
+      {!stem && <p className="text-sm text-gray-600">{t("Version: highest existing one of the same kind (AU or AU_MIX, including _History) plus 1. The first AU_MIX is v1.")}</p>}
+      {!stem && <p className="text-sm text-gray-600">{t("Signature")}: <span className="font-mono">{signature}</span></p>}
       {!stem && <label className="flex items-center gap-2 text-sm font-semibold text-gray-700"><input type="checkbox" className="accent-brand" checked={f.mix} onChange={e => set({ mix: e.target.checked })} />{t("Mastered mix (MIX)")}</label>}
       {name ? <>
         <label className={lbl}>{t("Filename preview")}<input readOnly value={name} className={`${input} mt-1 font-mono`} /></label>
