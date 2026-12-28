@@ -2,7 +2,7 @@
 // admins. Read-only, stores nothing. The feed URL never leaves the server.
 import { feedWindow, parseCalendar } from './_spock.js';
 
-const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/gen-lang-client-0559782052/databases/ai-studio-c456c147-46b9-4e54-85ab-b4d0cb0f170c/documents';
+export const FIRESTORE = 'https://firestore.googleapis.com/v1/projects/gen-lang-client-0559782052/databases/ai-studio-c456c147-46b9-4e54-85ab-b4d0cb0f170c/documents';
 const LIMIT = 5 * 1024 * 1024;
 
 const readCapped = async (response) => {
@@ -40,7 +40,7 @@ export const readFeed = async ({ feedUrl, fetchFeed = fetch, now = () => new Dat
 // Same people as isOpsLeader() in firestore.rules, read with the caller's own
 // token: nothing is granted unless Firestore accepted it and returned the role.
 // Returns the HTTP status to answer with (200 = allowed).
-const checkLeader = async (firestore, authorization) => {
+export const checkLeader = async (firestore, authorization) => {
   let claims;
   try {
     claims = JSON.parse(Buffer.from(authorization.split('.')[1], 'base64url').toString('utf8'));

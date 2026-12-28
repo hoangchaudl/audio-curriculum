@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import type { TrackerRow } from "../../../api/_tracker.js";
+import { auth } from "../../firebase";
 import { useT } from "../language";
 import { CalendarX, Check, CheckCheck, Clock, Film, Hourglass, Lock, MessageCircle, Pause, RefreshCw, Send, Timer, UserX } from "lucide-react";
 import { readiness, Trial } from "./readiness";
@@ -75,8 +77,6 @@ const demo = [
   make("Lookism", "T7", { voice: "Duy", producer: "Quân", pic: "Bảo", stale: true }),
   make("Shifting Tails", "T8", { animator: "Trang", pic: "Vy", layout: null, animate: null, cut: false }),
 ];
-// The short view is the default; the other columns are one tick away.
-const EXTRA = ["Sync Cut", "Layout", "Animate", "Shift Starts", "Audio Engineer"];
 // Statuses that need the Lead; everything else stays quiet. Listed first.
 const ATTENTION: Record<string, string> = {
   "Ask Audio Creative": "bg-warm/20 text-ember",
@@ -91,6 +91,7 @@ const SIGNAL: Record<string, [typeof Clock, string?]> = {
   Blocked: [Lock],
   "Needs Sync": [RefreshCw],
   "Shift Not Started": [Clock, "bg-gray-100 text-gray-600"],
+  "Booked Today": [Clock, "bg-gray-100 text-gray-600"],
   Paused: [Pause, "bg-gray-100 text-gray-600"],
   "Waiting for Producer": [Hourglass, "bg-brand/15 text-blue-700 dark:text-blue-300"],
   "Waiting for Picture": [Film, "bg-amber-500/10 text-amber-800 dark:text-amber-200"],
@@ -144,24 +145,60 @@ function Stage({ at, revision }: { at: number; revision?: number }) {
   );
 }
 
+type Row = Trial | TrackerRow;
+const read = (r: Row) => ("info" in r ? r.info : readiness(r, now));
+const dmy = (iso: string) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+const at = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+const ERRORS: Record<string, string> = {
+  not_configured: "The server has no Tracker key yet (TRACKER_API_KEY).",
+  unauthorized: "Sign in again, then retry.",
+  forbidden: "Only leadership and admins can read the Tracker.",
+  rate_limited: "The Tracker's hourly read limit is used up. Try again later.",
+  report_failed: "The Tracker did not answer. Nothing was changed.",
+  auth_unavailable: "Could not check your access. Try again.",
+  unreachable: "No server route here. Use the deployed app.",
+};
+type Live = { readAt: string; rows: TrackerRow[]; unmatched: string[] };
+
 export function ReadinessLab() {
   const t = useT();
-  const [rows, setRows] = useState(demo);
+  const [sample, setRows] = useState(demo);
+  const [live, setLive] = useState<Live | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const rows: Row[] = live ? live.rows : sample;
   const [open, setOpen] = useState("");
   const [filter, setFilter] = useState(0);
   const [confirm, setConfirm] = useState(false);
-  const matches = (v: Trial, i: number) => {
-    const z = readiness(v, now);
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch("/api/tracker", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.rows) throw new Error(body?.error ?? "unreachable");
+      setLive(body);
+      setOpen("");
+      setConfirm(false);
+    } catch (e) {
+      setError(ERRORS[(e as Error).message] ?? ERRORS.unreachable);
+    }
+    setLoading(false);
+  }
+  const matches = (v: Row, i: number) => {
+    const z = read(v);
     return i === 0 || (i === 1 ? z.status in ATTENTION : z.unstarted);
   };
-  const needs = (v: Trial) => Number(readiness(v, now).status in ATTENTION);
+  const needs = (v: Row) => Number(read(v).status in ATTENTION);
   const shown = rows.filter((x) => matches(x, filter)).sort((a, b) => needs(b) - needs(a));
-  const toggle = (name: string) => {
-    setOpen(open === name ? "" : name);
+  const toggle = (id: string) => {
+    setOpen(open === id ? "" : id);
     setConfirm(false);
   };
   function patch(delta: Partial<Trial>) {
-    setRows(rows.map((x) => (x.name === open ? { ...x, ...delta } : x)));
+    setRows(sample.map((x) => (x.id === open ? { ...x, ...delta } : x)));
     setConfirm(false);
     setFilter(0);
   }
@@ -196,6 +233,33 @@ export function ReadinessLab() {
       return r.mixStarted ? [done] : [["Simulate Mix Start", () => patch({ mixStarted: true })], done];
     }
     return [];
+  };
+
+  // Live rows are read-only: changes are made on the Tracker.
+  const liveDetail = (r: TrackerRow) => {
+    const facts: [string, string][] = [
+      ["Animator", r.animator || "—"],
+      ["Picture", `Framelock ${at(r.lockAt)} · Layout: ${t(r.layout)} · Animate: ${t(r.animate)} · Sync Cut ${r.syncCut ? "✓" : t("Not Checked")}`],
+      ["Audio Creative", `${r.pic || t("Unassigned")} · ${t("Booked Days")} ${r.booked.map(dmy).join(", ") || "—"} · ${t("Audio Started")} ${at(r.startedAt)} · ${r.logged}h`],
+      ["Audio Engineer", r.engineer || "—"],
+    ];
+    return (
+      <div className="sticky left-0 max-w-[calc(100vw-3rem)] space-y-3 whitespace-normal px-4 py-3">
+        {r.blocker && (
+          <p className="text-sm font-semibold text-gray-900">
+            {r.blocker.stage} · {t("Waiting on {who}", { who: r.blocker.waitingOn || "?" })}
+          </p>
+        )}
+        <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt className="text-gray-500">{t(label)}</dt>
+              <dd className="font-semibold text-gray-800">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
   };
 
   const detail = (r: Trial) => {
@@ -248,12 +312,20 @@ export function ReadinessLab() {
       <header className="flex flex-wrap items-start gap-3">
         <div className="mr-auto">
           <h2 className="font-bold text-lg text-gray-900">{t("What in Production Needs Attention?")}</h2>
-          <p className="text-xs text-gray-500">{t("Sample data as of 14:00, 6 Jan 2027. Nothing here is saved or sent.")}</p>
+          <p className="text-xs text-gray-500">
+            {live
+              ? t("Production Tracker, read {time}. Read-only: make changes on the Tracker.", { time: at(live.readAt) })
+              : t("Sample data as of 14:00, 6 Jan 2027. Nothing here is saved or sent.")}
+          </p>
         </div>
-        <button type="button" className={small} onClick={() => { setRows(demo); setOpen(""); setFilter(0); setConfirm(false); }}>
-          {t("Reset")}
+        <button type="button" className={main} disabled={loading} onClick={load}>
+          {loading ? t("Reading the Tracker…") : t("Read the Tracker")}
+        </button>
+        <button type="button" className={small} onClick={() => { setRows(demo); setLive(null); setError(""); setOpen(""); setFilter(0); setConfirm(false); }}>
+          {live ? t("Sample Data") : t("Reset")}
         </button>
       </header>
+      {error && <p role="alert" className="text-sm font-semibold text-ember">{t(error)}</p>}
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("Filter")}>
         {FILTERS.map((g, i) => (
           <button key={g} type="button" aria-pressed={filter === i} className={filter === i ? main : small} onClick={() => setFilter(i)}>
@@ -272,21 +344,21 @@ export function ReadinessLab() {
           </thead>
           <tbody>
             {shown.map((x) => {
-              const z = readiness(x, now);
-              const on = open === x.name;
+              const z = read(x);
+              const on = open === x.id;
               return (
-                <React.Fragment key={x.name}>
-                  <tr onClick={() => toggle(x.name)} className={`border-t cursor-pointer ${on ? "bg-brand/15" : "hover:bg-gray-50"}`}>
+                <React.Fragment key={x.id}>
+                  <tr onClick={() => toggle(x.id)} className={`border-t cursor-pointer ${on ? "bg-brand/15" : "hover:bg-gray-50"}`}>
                     <th scope="row" className="px-3 py-2.5 text-left font-normal">
-                      <button type="button" aria-expanded={on} className="block text-sm font-bold text-gray-900" onClick={(e) => { e.stopPropagation(); toggle(x.name); }}>
-                        {x.name} · {x.id}
+                      <button type="button" aria-expanded={on} className="block text-sm font-bold text-gray-900" onClick={(e) => { e.stopPropagation(); toggle(x.id); }}>
+                        {"info" in x ? x.name : `${x.name} · ${x.id}`}
                       </button>
                     </th>
-                    <td className="px-3 text-gray-800">{x.producer}</td>
+                    <td className="px-3 text-gray-800">{x.producer || "—"}</td>
                     <td className="px-3">
                       <Signal status={z.status} />
                     </td>
-                    <td className="px-3"><Stage at={x.stage} revision={x.revision} /></td>
+                    <td className="px-3"><Stage at={x.stage} revision={"info" in x ? undefined : x.revision} /></td>
                     <td className="px-3"><Progress is={z.framelock} /></td>
                     <td className="px-3">
                       <Progress is={z.creative} />
@@ -294,13 +366,13 @@ export function ReadinessLab() {
                     </td>
                     <td className="px-3">
                       <Progress is={z.mix} />
-                      <span className="ml-1.5 text-gray-700">{x.engineer}</span>
+                      <span className="ml-1.5 text-gray-700">{x.engineer || "—"}</span>
                     </td>
-                    <td className="px-3 text-gray-700">{x.due}</td>
+                    <td className="px-3 text-gray-700">{"info" in x ? (x.due ? dmy(x.due) : "—") : x.due}</td>
                   </tr>
                   {on && (
                     <tr className="bg-brand/10">
-                      <td colSpan={8}>{detail(x)}</td>
+                      <td colSpan={8}>{"info" in x ? liveDetail(x) : detail(x)}</td>
                     </tr>
                   )}
                 </React.Fragment>
@@ -310,6 +382,12 @@ export function ReadinessLab() {
         </table>
         {!shown.length && <p className="p-4 text-sm text-gray-600">{t("Nothing in this group.")}</p>}
       </div>
+      {!!live?.unmatched.length && (
+        <details className="text-xs text-gray-600">
+          <summary className="font-semibold cursor-pointer">{t("Audio bookings with no matching Tracker episode")} · {live.unmatched.length}</summary>
+          <ul className="mt-1">{live.unmatched.map((u) => <li key={u}>{u}</li>)}</ul>
+        </details>
+      )}
       <p className="text-xs text-gray-500">{t("Click a row for animator, voice, other details and actions.")}</p>
     </div>
   );

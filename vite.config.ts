@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-// Local emulator preview only: /api/spock with a fictional feed. Never reads the real calendar.
+// Local emulator preview only: /api/spock with a fictional feed (never the real calendar), and /api/tracker.
 const spockDemo = () => ({
   name: 'spock-demo',
   apply: 'serve' as const,
@@ -11,9 +11,13 @@ const spockDemo = () => ({
     if (process.env.VITE_FIREBASE_EMULATORS !== 'true') return;
     const {createHandler} = await import('./api/spock.js');
     const {demoCalendar} = await import('./scripts/spock-demo.mjs' as string);
+    const tracker = await import('./api/tracker.js');
+    const firestore = `http://127.0.0.1:${process.env.VITE_FIRESTORE_PORT || 8080}/v1/projects/demo-audio-curriculum/databases/(default)/documents`;
+    // The real Tracker, read-only, only when the key is passed in: TRACKER_API_KEY=… npm run preview:planner
+    server.middlewares.use('/api/tracker', tracker.createHandler({key: process.env.TRACKER_API_KEY, firestore}));
     server.middlewares.use('/api/spock', createHandler({
       feedUrl: 'https://calendar.invalid/demo',
-      firestore: `http://127.0.0.1:${process.env.VITE_FIRESTORE_PORT || 8080}/v1/projects/demo-audio-curriculum/databases/(default)/documents`,
+      firestore,
       fetchFeed: async () => new Response(demoCalendar()),
     }));
   },
