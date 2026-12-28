@@ -2,7 +2,7 @@
 // Read-only adapters; nothing here talks to Google or the Tracker.
 import {
   Board, Booking, Day, KINDS, Kind, PlanError, Person, STAGES, SheetInfo, Stage, Task, Write, addDays, addTasks, dayId, deaccent, isDate, newId, putTask,
-  slug, taskIdOf, isWeekend,
+  slug, shortens, taskIdOf, isWeekend,
 } from './model';
 
 export const parseTable = (text: string): string[][] => {
@@ -241,6 +241,7 @@ export const matchKey = (r: SnapshotRow) => r.externalId
 export const readSnapshot = (
   rows: string[][], header: number, mapping: Mapping, people: Person[], today: string, order: 'mdy' | 'dmy',
   chosen: Record<string, string> = {}, // memberText -> memberId picked by the user
+  aliases: Record<string, string> = {}, // slug(title) -> titleId, as approved on the deadline sheet
 ): SnapshotRow[] => {
   const seen = new Set<string>();
   return rows.slice(header + 1).map((r, i) => {
@@ -274,7 +275,7 @@ export const readSnapshot = (
   const k = deaccent(at('kind'));
   const kind = KINDS.find(x => x === k) ?? (/^t\d|trailer/i.test(label) ? 'trailer' : /^e(p)?\d/i.test(label) ? 'episode' : 'other');
   const row: SnapshotRow = {
-    line: header + 2 + i, type: type ?? 'booking', ...(endDate ? { endDate } : {}), externalId: at('externalId'), title, titleId: slug(title), kind, label, stage: stage ?? 'internal',
+    line: header + 2 + i, type: type ?? 'booking', ...(endDate ? { endDate } : {}), externalId: at('externalId'), title, titleId: aliases[slug(title)] ?? slug(title), kind, label, stage: stage ?? 'internal',
     memberId, memberText, date: d.date, minutes, deadline: parseDate(at('deadline'), today, order).date, errors,
   };
   if (type === 'booking' && !errors.length) {
@@ -300,8 +301,13 @@ export const reconcile = (board: Board, rows: SnapshotRow[]): Reconciled => {
   const out: Reconciled = { matched: [], added: [], conflicts: [] };
   const used = new Set<string>();
   const live = board.bookings.filter(b => !b.removal);
-  const identity = (b: Booking, r: SnapshotRow) => (!!r.externalId && b.externalId === r.externalId) || b.id === trackerId(r);
+  // The second id is what a row had before its title was an alias.
+  const identity = (b: Booking, r: SnapshotRow) => (!!r.externalId && b.externalId === r.externalId) || b.id === trackerId(r) || b.id === trackerId({ ...r, titleId: slug(r.title) });
   const same = (b: Booking, r: SnapshotRow) => b.memberId === r.memberId && b.date === r.date && b.minutes === r.minutes;
+
+  // A shortened title ("Teenage Mer") may be the same work: never added without asking.
+  const alike = (b: Booking, r: SnapshotRow) => b.memberId === r.memberId && b.date === r.date && b.stage === r.stage
+    && (!b.label || !r.label || slug(b.label) === slug(r.label)) && shortens(slug(b.title), r.titleId);
 
   // Exact matches claim their booking first.
   const rest = rows.filter(r => r.type === 'booking' && !r.errors.length).filter(row => {
@@ -311,7 +317,15 @@ export const reconcile = (board: Board, rows: SnapshotRow[]): Reconciled => {
     out.matched.push({ row, booking: b });
     return false;
   });
-  for (const row of rest) {
+  // Once a person has verified a booking for a shortened title, the same row matches it from then on.
+  const unsettled = rest.filter(row => {
+    const b = live.find(x => !used.has(x.id) && x.state === 'verified' && same(x, row) && alike(x, row));
+    if (!b) return true;
+    used.add(b.id);
+    out.matched.push({ row, booking: b });
+    return false;
+  });
+  for (const row of unsettled) {
     // The Tracker still shows a booking we are taking off: nothing new to record.
     if (board.bookings.some(x => x.removal && same(x, row) && (identity(x, row) || sameWork(x, row)))) continue;
     const open = live.filter(b => !used.has(b.id));
@@ -320,6 +334,7 @@ export const reconcile = (board: Board, rows: SnapshotRow[]): Reconciled => {
     if (!candidates.length) candidates = open.filter(b => sameWork(b, row) && (b.memberId === row.memberId || b.date === row.date));
     // A renamed or combined delivery: same person and day under the same title.
     if (!candidates.length) candidates = open.filter(b => b.memberId === row.memberId && b.date === row.date && b.taskId.startsWith(`${row.titleId}.`) && b.stage === row.stage);
+    if (!candidates.length) candidates = open.filter(b => alike(b, row));
     if (candidates.length) out.conflicts.push({ row, candidates });
     else out.added.push(row);
   }

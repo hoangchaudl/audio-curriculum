@@ -252,7 +252,7 @@ const episodes = (label: string): string[] => {
 
 // The calendar shortens titles ("Teenage Mer" for "Teenage Mercenary", "Scale Hunter" for "Scale
 // Hunters"): same number of words, at least two, each the start of the other (3 letters or more).
-const shortens = (a: string, b: string) => {
+export const shortens = (a: string, b: string) => {
   const x = a.split('-'), y = b.split('-');
   return x.length > 1 && x.length === y.length
     && x.every((w, i) => w === y[i] || (Math.min(w.length, y[i].length) >= 3 && (w.startsWith(y[i]) || y[i].startsWith(w))));

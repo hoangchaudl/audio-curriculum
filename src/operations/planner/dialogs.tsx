@@ -14,6 +14,7 @@ import {
   DEADLINE_FIELDS, Mapping, Snapshot, TRACKER_FIELDS, TRACKER_TEMPLATE, addAsSeparate, applyDeadlineChanges, applySnapshot,
   guessMapping, keepTracker, parseTable, readDeadlines, readSnapshot, reconcile,
 } from './imports';
+import { useSheetMeta } from './data';
 import type { Run } from './Planner';
 import { ExperiencePanel } from './Experience';
 import { Library, findTitle } from './library';
@@ -536,10 +537,11 @@ export const DeadlineImport: React.FC<Common & { onReview: () => void; onSnapsho
 export const SnapshotImport: React.FC<Common> = ({ board, run, busy, error, onClose }) => {
   const t = useT();
   const paste = usePaste(TRACKER_FIELDS);
+  const { aliases } = useSheetMeta();
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [updated, setUpdated] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
   const [level, setLevel] = useState<Snapshot['level']>('manual');
-  const rows = paste.rows.length ? readSnapshot(paste.rows, paste.header, paste.mapping, board.people, todayInVietnam(), paste.order, chosen) : [];
+  const rows = paste.rows.length ? readSnapshot(paste.rows, paste.header, paste.mapping, board.people, todayInVietnam(), paste.order, chosen, aliases) : [];
   const good = rows.filter(r => !r.errors.length);
   const preview = reconcile(board, good);
   const unmatched = [...new Set(rows.filter(r => r.memberText && (!r.memberId || r.memberText in chosen)).map(r => r.memberText))];

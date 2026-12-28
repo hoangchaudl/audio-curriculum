@@ -176,14 +176,14 @@ describe('review and Tracker queue', () => {
   });
 });
 
-const snapshotRows = (lines: string[], b: Board) => {
+const snapshotRows = (lines: string[], b: Board, aliases: Record<string, string> = {}) => {
   const rows = parseTable([TRACKER_TEMPLATE, ...lines].join('\n'));
   const { header, mapping } = guessMapping(rows, TRACKER_FIELDS);
-  return readSnapshot(rows, header, mapping, b.people, '2026-12-26', 'mdy');
+  return readSnapshot(rows, header, mapping, b.people, '2026-12-26', 'mdy', {}, aliases);
 };
 // ID, Type, Title, Kind, Episode, Stage, Member, Date, Hours, Deadline
-const line = (member: string, date: string, hrs: string, extra: { type?: string; label?: string; deadline?: string } = {}) =>
-  ['', extra.type ?? '', 'Fake Saga', 'trailer', extra.label ?? 'T4', 'Creative', member, date, hrs, extra.deadline ?? ''].join('\t');
+const line = (member: string, date: string, hrs: string, extra: { type?: string; label?: string; deadline?: string; title?: string } = {}) =>
+  ['', extra.type ?? '', extra.title ?? 'Fake Saga', 'trailer', extra.label ?? 'T4', 'Creative', member, date, hrs, extra.deadline ?? ''].join('\t');
 const snap = (b: Board, lines: string[]) => applySnapshot(b, { source: 'test', importedAt: '2026-12-26T00:00:00Z', dataUpdatedAt: '2026-12-26T00:00:00Z', level: 'manual', rows: snapshotRows(lines, b) });
 
 describe('import -> draft -> approve -> reconcile -> verified', () => {
@@ -199,6 +199,20 @@ describe('import -> draft -> approve -> reconcile -> verified', () => {
     // A later snapshot without a row does not cancel it.
     b = apply(b, snap(b, [lines[1]]));
     expect(b.bookings).toHaveLength(2);
+  });
+  it('asks about a shortened title instead of adding the hours twice, and remembers the answer', () => {
+    let b = alloc(withTask(), {});
+    const rows = snapshotRows([line('An Test', MON, '4', { title: 'Fake Sag' })], b);
+    expect(reconcile(b, rows)).toMatchObject({ added: [], matched: [], conflicts: [{ candidates: [{ id: b.bookings[0].id }] }] });
+    b = apply(b, keepTracker(b, rows[0], b.bookings[0].id));
+    expect(reconcile(b, rows)).toMatchObject({ added: [], conflicts: [], matched: [{ booking: { id: b.bookings[0].id } }] });
+    // Other work of the same person is not mistaken for it.
+    expect(reconcile(b, snapshotRows([line('An Test', MON, '4', { title: 'Other Show' })], b)).added).toHaveLength(1);
+  });
+  it('reads a title approved as an alias on the deadline sheet as that title', () => {
+    const b = alloc(withTask(), {});
+    const rows = snapshotRows([line('An Test', MON, '4', { title: 'The FS' })], b, { 'the-fs': 'fake-saga' });
+    expect(reconcile(b, rows)).toMatchObject({ added: [], conflicts: [], matched: [{ booking: { id: b.bookings[0].id } }] });
   });
   it('raises a conflict instead of adding when the day or person differs, until the planner chooses', () => {
     let b = alloc(withTask(), {});
