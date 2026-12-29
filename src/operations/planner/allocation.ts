@@ -173,6 +173,7 @@ export function* solve(input: Input): Generator<{ done: number; total: number },
     for (let item = items.find(i => i.id === task.deliverableId), own = true; item && !seen.has(item.id); item = items.find(i => i.id === item!.prerequisiteId), own = false) {
       seen.add(item.id);
       if (item.delivered || item.cancelled) return '';
+      if (item.paused) return 'This deliverable is paused.';
       const why = stuck(board, item);
       if (why.what.length && (!own || why.tasks.some(x => x.id === task.id))) return why.what[0];
     }

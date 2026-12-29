@@ -53,6 +53,7 @@ export interface Deliverable {
   due: string; dueTime: string; ownerId: string; priority: '' | 'high' | 'low';
   delivered: string; // YYYY-MM-DD, '' = not yet
   cancelled: boolean; // kept for history, hidden from the schedule
+  paused?: boolean; // on hold: not overdue, not planned; bookings stay
   prerequisiteId: string; blocker: string; notes: string; link: string;
   block?: Block; // details of `blocker`
 }

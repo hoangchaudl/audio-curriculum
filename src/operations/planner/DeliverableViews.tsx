@@ -1,6 +1,6 @@
 // Deliverable pieces of the Schedule Board: deadline cards, filters, detail panel and dialogs.
 import React, { useState } from 'react';
-import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCheck, Clock, HelpCircle, List, Lock, UserX, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarDays, CalendarRange, Check, CheckCheck, Clock, HelpCircle, List, Lock, Pause, UserX, X } from 'lucide-react';
 import { card, input, primaryBtn, secondaryBtn } from '../../components/assessment/ui';
 import { useT } from '../language';
 import {
@@ -22,7 +22,7 @@ export const dm = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
 export const chipBtn = 'block w-full text-left rounded-md border-l-[3px] px-2 py-1 mt-1 text-xs';
 const link = 'font-semibold underline';
 
-const HEALTH_ICON = { ontrack: Check, allocate: Clock, risk: AlertTriangle, overdue: AlertCircle, blocked: Lock, delivered: CheckCheck, unestimated: HelpCircle };
+const HEALTH_ICON = { ontrack: Check, allocate: Clock, risk: AlertTriangle, overdue: AlertCircle, blocked: Lock, delivered: CheckCheck, paused: Pause, unestimated: HelpCircle };
 export const HealthBadge: React.FC<{ k: HealthKey }> = ({ k }) => {
   const t = useT(), Icon = HEALTH_ICON[k];
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${HEALTH[k].tone}`}><Icon aria-hidden="true" className="w-3 h-3 shrink-0" />{t(HEALTH[k].label)}</span>;
@@ -37,6 +37,7 @@ const HINTS: Record<HealthKey, string> = {
   overdue: 'Deadline passed and not marked delivered',
   blocked: 'Waiting on something: a blocker or an earlier deliverable',
   delivered: 'Marked as delivered',
+  paused: 'On hold until someone resumes it',
   unestimated: 'No work hours or no due date entered',
 };
 export const matchesQuick = (i: Item, h: Health, quick: QuickFilter, today: string) => {
@@ -154,6 +155,7 @@ export const Detail: React.FC<{
         {!held && blockers}
         {/* A trailer is sent from its stages above. */}
         {(item.delivered || !isTrailer(board, item.id)) && <button className={quietBtn} disabled={busy} onClick={() => close(item.delivered ? 'Reopen deliverable' : 'Mark Delivered', { delivered: item.delivered ? '' : today })}>{t(item.delivered ? 'Reopen' : 'Mark Delivered')}</button>}
+        {!item.delivered && <button className={quietBtn} disabled={busy} onClick={() => close(item.paused ? 'Resume deliverable' : 'Pause deliverable', { paused: !item.paused })}>{t(item.paused ? 'Resume' : 'Pause')}</button>}
         <button className={`${quietBtn} ml-auto !text-ember`} disabled={busy} onClick={async () => {
           if (window.confirm(t('Cancel {name}? It is hidden from the schedule; hours from today are released for removal, locked ones too; past work is kept.', { name: itemName(item) })) && await run('Cancel Deliverable', b => cancelDeliverable(b, item.id, today))) onClose();
         }}>{t('Cancel Deliverable')}</button>
@@ -167,7 +169,7 @@ export const DeliverableDialog: React.FC<{
 }> = ({ board, all, item, due, copy, run, busy, onClose, onSaved }) => {
   const t = useT();
   const old = copy ? undefined : item;
-  const [f, setF] = useState<Deliverable>(() => (item ? { ...toDoc(item), ...(copy ? { id: '', delivered: '', milestone: '' } : {}) } : {
+  const [f, setF] = useState<Deliverable>(() => (item ? { ...toDoc(item), ...(copy ? { id: '', delivered: '', milestone: '', paused: false } : {}) } : {
     id: '', titleId: '', title: '', label: '', milestone: '', due: due ?? '', dueTime: '', ownerId: '', priority: '', delivered: '', cancelled: false,
     prerequisiteId: '', blocker: '', notes: '', link: '',
   }));
