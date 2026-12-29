@@ -83,7 +83,7 @@ export const options = (board: Board, id: string, bookingId: string, today: stri
   const person = board.people.find(p => p.id === b.memberId);
   if (!person) return [];
   // Not the stuck episode itself (its QC or mix waits on the same thing), nor anything queued behind stuck work.
-  const all = listDeliverables(board), held = new Set(all.filter(x => stuck(board, x).what.length).map(x => x.id));
+  const all = listDeliverables(board), held = new Set(all.filter(x => x.paused || stuck(board, x).what.length).map(x => x.id));
   const blocked = new Set(all.filter(x => x.cancelled || x.delivered || held.has(x.id) || held.has(x.prerequisiteId)
     || (x.titleId === item.titleId && x.label === item.label)).map(x => x.id));
   // Work that can really be done that day: assets in, and for a mix the Producer's approval.

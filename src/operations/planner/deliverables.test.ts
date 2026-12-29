@@ -126,3 +126,14 @@ describe('mix due date from [F]', () => {
     expect(due({ ...mix, finalDue: '2027-01-08' }, [{ ...final, cancelled: true }])).toBe('');
   });
 });
+
+describe('paused deliverables', () => {
+  it('shows Paused instead of Overdue, gets no suggestion, resumes, and delivering clears it', () => {
+    const b = board({ tasks: [task('d', 4)], deliverables: [doc('d', { due: '2026-12-24', paused: true })] });
+    expect(only(b).key).toBe('paused');
+    expect(suggest(b, listDeliverables(b)[0], TODAY)).toBeNull();
+    expect(only({ ...b, deliverables: [doc('d', { due: '2026-12-24', paused: false })] }).key).toBe('overdue');
+    const [w] = closeDeliverable(b, listDeliverables(b)[0], { delivered: TODAY }, TODAY);
+    expect(w.data).toMatchObject({ delivered: TODAY, paused: false });
+  });
+});

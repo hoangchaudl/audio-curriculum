@@ -36,7 +36,7 @@ export const needOf = (t: Task) => (t.completedAt ? 0 : t.etcMinutes ?? Math.max
 const live = (board: Board, taskIds: Set<string>) => board.bookings.filter(b => taskIds.has(b.taskId) && !b.removal);
 
 export interface Line { task: Task; memberId: string; scheduled: number; remaining: number; missing: number }
-export type HealthKey = 'delivered' | 'overdue' | 'blocked' | 'risk' | 'allocate' | 'unestimated' | 'ontrack';
+export type HealthKey = 'delivered' | 'paused' | 'overdue' | 'blocked' | 'risk' | 'allocate' | 'unestimated' | 'ontrack';
 // tone = the app's status pill: tinted fill with dark text (see STATUS_BADGE).
 export const HEALTH: Record<HealthKey, { label: string; tone: string }> = {
   ontrack: { label: 'On Track', tone: 'bg-go/20 text-leaf' },
@@ -45,6 +45,7 @@ export const HEALTH: Record<HealthKey, { label: string; tone: string }> = {
   overdue: { label: 'Overdue', tone: 'bg-warm text-white' },
   blocked: { label: 'Blocked', tone: 'bg-purple-500/15 text-purple-700 dark:text-purple-300' },
   delivered: { label: 'Delivered', tone: 'bg-sky text-navy' },
+  paused: { label: 'Paused', tone: 'bg-gray-200 text-gray-700' },
   unestimated: { label: 'Not Estimated', tone: 'bg-gray-100 text-gray-500' },
 };
 export interface Health { key: HealthKey; missing: number; reasons: [string, Record<string, string | number>?][]; lines: Line[] }
@@ -73,6 +74,7 @@ export const health = (board: Board, item: Item, today: string, all: Item[] = li
   const missing = lines.reduce((s, l) => s + l.missing, 0);
   const done = (key: HealthKey, reasons: Health['reasons'] = []): Health => ({ key, missing, reasons, lines });
   if (item.delivered) return done('delivered');
+  if (item.paused) return done('paused');
   if (item.due && item.due < today) return done('overdue');
   if (item.blocker) return done('blocked', [[item.blocker]]);
   const before = item.prerequisiteId && !seen.has(item.id) ? all.find(x => x.id === item.prerequisiteId) : undefined;
@@ -105,7 +107,7 @@ export interface Suggestion { taskId: string; memberId: string; date: string; mi
 // The first day before the deadline where someone can take some of the missing hours: whoever
 // already works on the task first, then anyone set up for the stage. Unconfirmed days come last.
 export const suggest = (board: Board, item: Item, today: string): Suggestion | null => {
-  if (!item.due || item.due < today) return null;
+  if (item.paused || !item.due || item.due < today) return null;
   const line = linesOf(board, item, today).find(l => l.missing > 0 && dueOf(item, l.task) >= today);
   if (!line) return null;
   const { task } = line, due = dueOf(item, task);
@@ -194,6 +196,7 @@ export const saveDeliverable = (board: Board, d: Deliverable, add: Effort[] = []
 export const closeDeliverable = (board: Board, item: Item, patch: Partial<Deliverable>, today: string): Write[] => {
   const next = { ...doc(item), ...patch };
   const closed = !!next.delivered || next.cancelled;
+  if (closed && next.paused) next.paused = false;
   const blocked = next.delivered && !item.delivered ? deliveryBlock(board, item.id) : '';
   if (blocked) throw new PlanError(blocked);
   // A trailer's tasks are completed by its process steps, so sending or reopening leaves them alone.

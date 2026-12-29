@@ -448,7 +448,7 @@ export const PlannerBoard: React.FC<BoardProps> = ({ board: saved, latest, logs,
                               <span className={`block font-bold text-gray-900 break-words ${canClose ? 'pr-6' : ''}`}>{itemName(i)}{i.priority === 'high' && ' ❗'}</span>
                               <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1">
                                 <HealthBadge k={h.key} />
-                                <span className="text-[11px] font-semibold text-gray-600">{[h.missing > 0 && h.key !== 'delivered' && t('{hours} missing', { hours: hours(h.missing) }), i.dueTime].filter(Boolean).join(' · ')}</span>
+                                <span className="text-[11px] font-semibold text-gray-600">{[h.missing > 0 && h.key !== 'delivered' && h.key !== 'paused' && t('{hours} missing', { hours: hours(h.missing) }), i.dueTime].filter(Boolean).join(' · ')}</span>
                               </span>
                             </button>
                             {/* Beside the card, not inside it: a button cannot hold a button. */}

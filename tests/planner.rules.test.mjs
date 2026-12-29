@@ -75,6 +75,7 @@ describe('planner: deliverables', () => {
   it('leadership writes them with the board version; members and editors cannot read or write', async () => {
     await assertSucceeds(commit(as('lead'), 1, [['plannerDeliverables/d1', item()]]));
     await assertSucceeds(getDocs(collection(as('boss'), 'plannerDeliverables')));
+    await assertSucceeds(commit(as('lead'), 2, [['plannerDeliverables/d1', item({ paused: true })]]));
     for (const uid of ['member', 'editor']) {
       await assertFails(getDocs(collection(as(uid), 'plannerDeliverables')));
       await assertFails(commit(as(uid), 2, [['plannerDeliverables/d1', item({ due: '2027-01-04' })]]));
@@ -82,7 +83,7 @@ describe('planner: deliverables', () => {
   });
   it('rejects writes without the version bump and invalid fields', async () => {
     await assertFails(setDoc(doc(as('lead'), 'plannerDeliverables/d1'), item()));
-    for (const bad of [{ prerequisiteId: 'd1' }, { link: 'javascript:alert(1)' }, { due: 'soon' }, { priority: 'urgent' }, { budget: 1 }]) {
+    for (const bad of [{ prerequisiteId: 'd1' }, { link: 'javascript:alert(1)' }, { due: 'soon' }, { priority: 'urgent' }, { budget: 1 }, { paused: 'yes' }]) {
       await assertFails(commit(as('lead'), 1, [['plannerDeliverables/d1', item(bad)]]));
     }
   });
